@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+runs/
+reports/
+data/source/
+data/bars/
+!data/sample/
+.env
+.streamlit/secrets.toml
+.DS_Store

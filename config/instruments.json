@@ -1,0 +1,14 @@
+{
+  "BTCUSDT": {
+    "display_name": "BTC / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2
+  },
+  "XAUUSD": {
+    "display_name": "Gold / USD",
+    "currency": "USD",
+    "quantity_step": 0.01,
+    "quantity_precision": 2
+  }
+}

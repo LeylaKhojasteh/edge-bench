@@ -1,0 +1,27 @@
+[project]
+name = "edge-bench"
+version = "0.2.0"
+description = "Local PyBroker research bench with explicit costs, walkforward, and guarded verdicts"
+requires-python = ">=3.11"
+dependencies = [
+  "lib-pybroker>=2.0,<3",
+  "optuna>=4,<5",
+  "pandas>=2.2,<4",
+  "pyarrow>=15,<27",
+  "plotly>=6,<8",
+  "streamlit>=1.57,<2",
+]
+
+[project.scripts]
+edgebench = "edgebench.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

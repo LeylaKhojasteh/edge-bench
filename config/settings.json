@@ -1,0 +1,43 @@
+{
+  "data": {
+    "bars_dir": "data/bars",
+    "timezone": "UTC"
+  },
+  "sizing": {
+    "notional": 10000.0,
+    "initial_cash": 100000.0,
+    "quantity_step": 0.01,
+    "quantity_precision": 2
+  },
+  "validation": {
+    "training_fraction": 0.25,
+    "test_folds": 3,
+    "min_trades_per_test_fold": 20,
+    "min_positive_test_folds": 2,
+    "min_active_days": 10,
+    "max_single_day_share": 0.5,
+    "max_single_trade_profit_share": 0.5,
+    "max_unexplained_gap_hours": 96,
+    "max_tolerable_loss": 2500.0,
+    "cost_stress": {
+      "spread_multiplier": 2.0,
+      "slippage_multiplier": 2.0,
+      "commission_multiplier": 1.0,
+      "carry_multiplier": 1.0
+    }
+  },
+  "optimize": {
+    "sampler": "tpe",
+    "trials": 100,
+    "min_train_trades": 10,
+    "seed": 42
+  },
+  "walkforward": {
+    "windows": 3,
+    "train_fraction": 0.25
+  },
+  "research": {
+    "max_adjustable_params": 2,
+    "default_run_budget": 20
+  }
+}
