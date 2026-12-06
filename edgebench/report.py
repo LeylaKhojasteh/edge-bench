@@ -23,6 +23,15 @@ def _fmt(value: Any, digits: int = 2) -> str:
     return html.escape(str(value))
 
 
+def _stamp(value: Any) -> str:
+    if value is None:
+        return "—"
+    try:
+        return pd.Timestamp(value).strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return html.escape(str(value))
+
+
 def _rows(items: list[tuple[str, Any]]) -> str:
     return "".join(
         f"<tr><th>{html.escape(label)}</th><td>{_fmt(value)}</td></tr>" for label, value in items
@@ -43,6 +52,7 @@ def _label(payload: dict[str, Any]) -> str:
         return str(label)
     strategy = {
         "ema_cross": "EMA Cross",
+        "ema_cross_ls": "EMA Cross Long/Short",
         "rsi_reversion": "RSI Reversion",
     }.get(
         str(payload.get("strategy", "")), str(payload.get("strategy", "")).replace("_", " ").title()
@@ -106,7 +116,10 @@ def write_report(run_json: Path, output: Path) -> Path:
     if payload.get("mode") == "optimize":
         summary_rows.extend(
             [
-                ("Best score", (payload.get("optimization") or {}).get("best_score")),
+                (
+                    "Best train score",
+                    (payload.get("optimization") or {}).get("best_score"),
+                ),
                 (
                     "Best parameters",
                     json.dumps(
@@ -123,8 +136,8 @@ def write_report(run_json: Path, output: Path) -> Path:
         [
             [
                 row.get("fold_id"),
-                row.get("start"),
-                row.get("end"),
+                _stamp(row.get("start")),
+                _stamp(row.get("end")),
                 row.get("trades"),
                 row.get("net_pnl"),
                 row.get("stressed_net_pnl"),
@@ -133,6 +146,46 @@ def write_report(run_json: Path, output: Path) -> Path:
             for row in folds
         ],
     )
+    walkforward = payload.get("walkforward") or {}
+    walk_windows = walkforward.get("windows") or []
+    walk_table = _table(
+        [
+            "Window",
+            "Train start",
+            "Train end",
+            "Test start",
+            "Test end",
+            "Bars",
+            "Trades",
+            "Net",
+            "PF",
+            "Win rate",
+            "Max DD",
+        ],
+        [
+            [
+                row.get("window_id"),
+                _stamp(row.get("train_start")),
+                _stamp(row.get("train_end")),
+                _stamp(row.get("start")),
+                _stamp(row.get("end")),
+                row.get("bars"),
+                row.get("trades"),
+                row.get("net_pnl"),
+                row.get("profit_factor"),
+                f"{(row.get('win_rate') or 0) * 100:.1f}%",
+                row.get("max_drawdown"),
+            ]
+            for row in walk_windows
+        ],
+    )
+
+    if mode == "walkforward" and walk_windows:
+        fold_section = "<h2>Walkforward windows</h2>" + walk_table
+    else:
+        fold_section = "<h2>Test folds</h2>" + (
+            fold_table if folds else '<p class="muted">This mode has no guarded test folds.</p>'
+        )
 
     trade_table = ""
     if not trades.empty:
@@ -141,7 +194,7 @@ def write_report(run_json: Path, output: Path) -> Path:
             ["Exit", "Instrument", "Qty", "Entry", "Exit", "Net", "Reason"],
             [
                 [
-                    row.get("exit_fill_time"),
+                    _stamp(row.get("exit_fill_time")),
                     row.get("instrument"),
                     row.get("quantity"),
                     row.get("executed_entry"),
@@ -223,8 +276,7 @@ tbody tr:last-child td {{ border-bottom:0; }}
 {reasons_html}
 {warnings_html}
 
-<h2>Test folds</h2>
-{fold_table if folds else '<p class="muted">This mode has no guarded test folds.</p>'}
+{fold_section}
 
 <h2>Trades</h2>
 <div class="scroll">{trade_table if trade_table else '<p class="muted">No closed trades.</p>'}</div>

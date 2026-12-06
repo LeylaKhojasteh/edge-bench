@@ -12,6 +12,7 @@ from typing import Any
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 
 from edgebench.config import PROJECT_ROOT, reports_dir, runs_dir
@@ -19,7 +20,13 @@ from edgebench.data import (
     available_symbols,
     available_timeframes,
     list_datasets,
-    load_bars,
+    load_panel,
+)
+from edgebench.i18n import (
+    current_lang,
+    help_labels,
+    install_streamlit,
+    translate_text,
 )
 from edgebench.labels import display_status
 from edgebench.research import (
@@ -28,6 +35,9 @@ from edgebench.research import (
     run_optimize_job,
     run_walkforward_job,
 )
+from edgebench.settings_ui import render_settings
+from edgebench.trades import summary_metrics
+from edgebench.validation import walkforward_windows
 
 st.set_page_config(
     page_title="Edge Bench",
@@ -35,6 +45,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+install_streamlit(st)
 
 ACCENT = "#00E5FF"
 ACCENT2 = "#A855F7"
@@ -43,7 +54,7 @@ RED = "#F87171"
 AMBER = "#FBBF24"
 MUTED = "#9AA4B2"
 
-NAV = ["🏠 Dashboard", "🧪 New run", "🧾 Runs", "🗄️ Data"]
+NAV = ["🏠 Dashboard", "🧪 New run", "🧾 Runs", "🗄️ Data", "⚙️ تنظیمات"]
 
 
 def _css() -> str:
@@ -69,13 +80,17 @@ section[data-testid="stSidebar"] [data-testid="stRadioOption"] p {
     font-size: 1.05rem !important;
     line-height: 1.4 !important;
 }
-header [data-testid="stBaseButton-header"] {
+header [data-testid="stBaseButton-header"],
+[data-testid="stAppDeployButton"] {
     display: none !important;
 }
 h1, h2, h3, h4 { color: #E6EAF2 !important; letter-spacing: -0.02em; }
 p, label, .stMarkdown { color: #E6EAF2; }
 [data-testid="stCaptionContainer"] { color: #9AA4B2; }
 [data-testid="stWidgetLabel"] p { color: #9AA4B2; }
+label[data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"] {
+    display: none !important;
+}
 
 @keyframes fadeInUp {
     from { opacity: 0; transform: translateY(12px); }
@@ -157,15 +172,15 @@ div[data-testid="stDataFrame"] > div { width: 100% !important; }
 div[data-testid="stDataFrame"] iframe { width: 100% !important; }
 
 .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
-    background: linear-gradient(90deg, #00E5FF, #A855F7) !important;
-    color: #050810 !important;
-    border: 0 !important;
+    background: linear-gradient(90deg, #006B78, #5A2D86) !important;
+    color: #F2F6FF !important;
+    border: 1px solid rgba(0,229,255,0.35) !important;
     border-radius: 12px !important;
     padding: 10px 16px !important;
     font-weight: 900 !important;
 }
 .stButton > button:hover, .stFormSubmitButton > button:hover, .stDownloadButton > button:hover {
-    filter: brightness(1.08);
+    filter: brightness(1.12);
 }
 
 .verdict {
@@ -185,6 +200,51 @@ div[data-testid="stDataFrame"] iframe { width: 100% !important; }
 .verdict.inconclusive { border-color: rgba(251,191,36,0.45); }
 .verdict.inconclusive .status { color: #FBBF24; }
 .verdict.unscored .status { color: #9AA4B2; }
+
+.workspace {
+    margin-top: 22px;
+    padding: 12px;
+    border: 1px solid rgba(0,229,255,0.28);
+    border-radius: 16px;
+    background: rgba(255,255,255,0.06);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+}
+.workspace-title {
+    color: #9AA4B2;
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+}
+.workspace-status {
+    font-size: 1.05rem;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    margin-bottom: 10px;
+}
+.workspace-status.paper { color: #34D399; }
+.workspace-status.reject { color: #F87171; }
+.workspace-status.inconclusive { color: #FBBF24; }
+.workspace-status.unscored { color: #9AA4B2; }
+.workspace-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.workspace-item { color: #9AA4B2; font-size: 0.72rem; }
+.workspace-value {
+    display: block;
+    color: #E6EAF2;
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+.workspace-meta {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(154,164,178,0.18);
+    color: #9AA4B2;
+    font-size: 0.72rem;
+}
 
 .small-muted { color: #9AA4B2; font-size: 12px; }
 .eyebrow { color: #9AA4B2; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -213,6 +273,48 @@ footer { visibility: hidden; }
     .hero h1 { font-size: 1.1rem; }
     .symbol-banner .value { font-size: 1.2rem; }
 }
+</style>
+"""
+
+
+def _rtl_css() -> str:
+    return """
+<style>
+.stApp p,
+.stApp label,
+.stApp h1,
+.stApp h2,
+.stApp h3,
+.stApp h4,
+.stApp [data-testid="stMarkdownContainer"],
+.stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stMetricLabel"],
+.stApp [data-testid="stWidgetLabel"] p,
+.stApp [data-testid="stExpander"] summary p,
+.stApp [data-baseweb="tab"] p {
+    direction: rtl;
+    text-align: right;
+    unicode-bidi: embed;
+}
+.stApp button p {
+    direction: rtl;
+    text-align: center;
+    unicode-bidi: embed;
+}
+.stApp input,
+.stApp textarea,
+.stApp code,
+.stApp pre,
+.stApp [data-testid="stDataFrame"],
+.stApp .js-plotly-plot {
+    direction: ltr;
+    text-align: left;
+}
+.stApp .hero,
+.stApp .symbol-banner,
+.stApp .verdict { text-align: right; }
+.stApp .workspace { direction: rtl; text-align: right; }
+.stApp .workspace-grid { direction: rtl; }
 </style>
 """
 
@@ -309,6 +411,7 @@ def _verdict_summary(payload: dict[str, Any]) -> str:
 
 STRATEGY_LABELS = {
     "ema_cross": "EMA Cross",
+    "ema_cross_ls": "EMA Cross Long/Short",
     "rsi_reversion": "RSI Reversion",
 }
 MODE_LABELS = {
@@ -353,6 +456,12 @@ def _badge(status: str) -> str:
 
 
 def _currency(payload: dict[str, Any]) -> str:
+    models = payload.get("cost_models") or {}
+    currencies = sorted(
+        {str(model.get("currency", "")) for model in models.values() if model.get("currency")}
+    )
+    if currencies:
+        return "/".join(currencies)
     return str((payload.get("cost_model") or {}).get("currency", ""))
 
 
@@ -365,6 +474,15 @@ def _date(value: Any) -> str:
         return html.escape(str(value))
 
 
+def _stamp(value: Any) -> str:
+    if value is None:
+        return "—"
+    try:
+        return pd.Timestamp(value).strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return html.escape(str(value))
+
+
 def _render_hero() -> None:
     st.markdown(
         """
@@ -373,10 +491,6 @@ def _render_hero() -> None:
             <div class="tagline">PyBroker research · chronological test folds · cost-aware verdicts</div>
         </div>
         """,
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        '<div class="small-muted">Local research only. No broker, no live orders, no investment advice.</div>',
         unsafe_allow_html=True,
     )
 
@@ -477,14 +591,26 @@ def _render_equity(run_id: str) -> None:
 def _render_metrics(payload: dict[str, Any]) -> None:
     summary = payload.get("summary", {})
     currency = _currency(payload)
-    cols = st.columns(4)
-    with cols[0]:
+    first = st.columns(4)
+    with first[0]:
         st.metric("Trades", _formatter(summary.get("trades"), 0))
-    with cols[1]:
+    with first[1]:
+        st.metric(f"Gross P&L ({currency})", _formatter(summary.get("gross_pnl")))
+    with first[2]:
         st.metric(f"Net P&L ({currency})", _formatter(summary.get("net_pnl")))
-    with cols[2]:
+    with first[3]:
+        st.metric("Profit Factor", _formatter(summary.get("profit_factor"), 3))
+    second = st.columns(4)
+    with second[0]:
+        st.metric(f"Costs ({currency})", _formatter(summary.get("costs")))
+    with second[1]:
         st.metric(f"Expectancy ({currency})", _formatter(summary.get("expectancy")))
-    with cols[3]:
+    with second[2]:
+        st.metric(
+            "Win rate",
+            f"{_formatter((summary.get('win_rate') or 0) * 100, 1)}%",
+        )
+    with second[3]:
         st.metric("Max drawdown", f"{_formatter(summary.get('max_drawdown_pct'))}%")
 
 
@@ -507,15 +633,6 @@ def _render_costs(payload: dict[str, Any]) -> None:
     with cols[1]:
         st.metric("Slippage", _formatter(totals["Slippage"]))
         st.metric("Carry", _formatter(totals["Carry"]))
-    reconstructed = (
-        trades["gross_pnl"]
-        - trades["spread_cost"]
-        - trades["slippage_cost"]
-        - trades["commission"]
-        - trades["carry"]
-    )
-    difference = float((reconstructed - trades["net_pnl"]).abs().max())
-    st.caption(f"Ledger reconciliation: max difference {difference:.8f}.")
 
 
 def _render_folds(payload: dict[str, Any]) -> None:
@@ -524,7 +641,18 @@ def _render_folds(payload: dict[str, Any]) -> None:
     if not folds:
         st.caption("This mode has no guarded test folds.")
         return
+    trades = _load_trades(str(payload["run_id"]))
+    profit_factors: list[float | None] = []
+    for fold in folds:
+        subset = trades[trades["fold_id"] == fold["fold_id"]] if not trades.empty else trades
+        if subset.empty:
+            profit_factors.append(None)
+            continue
+        net = subset["net_pnl"].astype(float)
+        losses = abs(float(net[net < 0].sum()))
+        profit_factors.append(float(net[net > 0].sum()) / losses if losses else None)
     frame = pd.DataFrame(folds)
+    frame["profit_factor"] = profit_factors
     display = frame[
         [
             "fold_id",
@@ -532,18 +660,22 @@ def _render_folds(payload: dict[str, Any]) -> None:
             "end",
             "trades",
             "net_pnl",
+            "profit_factor",
             "stressed_net_pnl",
             "positive",
             "active_days",
             "max_gap_hours",
         ]
     ].copy()
+    display["start"] = display["start"].map(_stamp)
+    display["end"] = display["end"].map(_stamp)
     display.columns = [
         "Fold",
         "Start",
         "End",
         "Trades",
         "Base net",
+        "PF",
         "Stressed net",
         "Positive",
         "Active days",
@@ -555,10 +687,126 @@ def _render_folds(payload: dict[str, Any]) -> None:
         width="stretch",
         column_config={
             "Base net": st.column_config.NumberColumn(format="%.2f"),
+            "PF": st.column_config.NumberColumn(format="%.3f"),
             "Stressed net": st.column_config.NumberColumn(format="%.2f"),
             "Max gap (h)": st.column_config.NumberColumn(format="%.1f"),
         },
         alt="Chronological test folds",
+    )
+
+
+def _walkforward_window_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    stored = (payload.get("walkforward") or {}).get("windows")
+    if stored:
+        return stored
+    settings = payload.get("settings") or {}
+    optimization = payload.get("optimization") or {}
+    windows = int(
+        optimization.get("windows") or (settings.get("walkforward") or {}).get("windows") or 3
+    )
+    train_fraction = float(
+        optimization.get("train_fraction")
+        or (settings.get("walkforward") or {}).get("train_fraction")
+        or 0.25
+    )
+    try:
+        panel = load_panel(
+            payload.get("symbols") or [payload["symbol"]],
+            payload["timeframe"],
+            start=payload.get("start"),
+            end=payload.get("end"),
+        )
+        definitions = walkforward_windows(
+            panel.frame,
+            windows=windows,
+            training_fraction=train_fraction,
+        )
+    except Exception:  # noqa: BLE001 - old runs must remain viewable
+        return []
+    trades = _load_trades(str(payload["run_id"]))
+    initial_cash = float((settings.get("sizing") or {}).get("initial_cash", 100_000.0))
+    rows = []
+    for window in definitions:
+        subset = (
+            trades[
+                (pd.to_datetime(trades["fill_time"]) >= window["start"])
+                & (pd.to_datetime(trades["fill_time"]) <= window["end"])
+            ]
+            if not trades.empty
+            else trades
+        )
+        stats = summary_metrics(subset, initial_cash)
+        rows.append(
+            {
+                "window_id": window["window_id"],
+                "train_start": (
+                    window["train_start"].isoformat() if window["train_start"] is not None else None
+                ),
+                "train_end": (
+                    window["train_end"].isoformat() if window["train_end"] is not None else None
+                ),
+                "start": window["start"].isoformat(),
+                "end": window["end"].isoformat(),
+                "bars": window["bars"],
+                "trades": stats["trades"],
+                "net_pnl": stats["net_pnl"],
+                "profit_factor": stats["profit_factor"],
+                "win_rate": stats["win_rate"],
+                "max_drawdown": stats["max_drawdown"],
+                "positive": stats["trades"] > 0 and stats["net_pnl"] > 0,
+            }
+        )
+    return rows
+
+
+def _render_walkforward(payload: dict[str, Any]) -> None:
+    windows = _walkforward_window_rows(payload)
+    if not windows:
+        st.caption("No walkforward windows stored for this run.")
+        return
+    frame = pd.DataFrame(windows)
+    display = frame[
+        [
+            "window_id",
+            "train_start",
+            "train_end",
+            "start",
+            "end",
+            "bars",
+            "trades",
+            "net_pnl",
+            "profit_factor",
+            "win_rate",
+            "max_drawdown",
+        ]
+    ].copy()
+    display["win_rate"] = display["win_rate"].astype(float) * 100.0
+    for column in ("train_start", "train_end", "start", "end"):
+        display[column] = display[column].map(_stamp)
+    display.columns = [
+        "Window",
+        "Train start",
+        "Train end",
+        "Test start",
+        "Test end",
+        "Bars",
+        "Trades",
+        "Net",
+        "PF",
+        "Win rate",
+        "Max DD",
+    ]
+    st.dataframe(
+        display,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Net": st.column_config.NumberColumn(format="%.2f"),
+            "PF": st.column_config.NumberColumn(format="%.3f"),
+            "Win rate": st.column_config.NumberColumn(format="%.1f%%"),
+            "Max DD": st.column_config.NumberColumn(format="%.2f"),
+        },
+        alt="Walkforward windows",
     )
 
 
@@ -592,6 +840,8 @@ def _render_trades(payload: dict[str, Any]) -> None:
         hide_index=True,
         width="stretch",
         column_config={
+            "fill_time": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm"),
+            "exit_fill_time": st.column_config.DatetimeColumn(format="YYYY-MM-DD HH:mm"),
             "quantity": st.column_config.NumberColumn(format="%.2f"),
             "reference_entry": st.column_config.NumberColumn(format="%.2f"),
             "executed_entry": st.column_config.NumberColumn(format="%.2f"),
@@ -622,24 +872,90 @@ def _render_trades(payload: dict[str, Any]) -> None:
             )
 
 
+def _render_artifacts(payload: dict[str, Any]) -> None:
+    artifacts = payload.get("artifacts") or {}
+    if not artifacts:
+        return
+    st.markdown('<div class="section-title">PyBroker artifacts</div>', unsafe_allow_html=True)
+    st.caption("CSV reports — open in Excel or any spreadsheet.")
+    directory = runs_dir() / str(payload["run_id"])
+    columns = st.columns(3)
+    for index, (label, filename) in enumerate(artifacts.items()):
+        path = directory / filename
+        if not path.exists():
+            continue
+        if label.startswith("signals_"):
+            display_label = f"Signals {label.removeprefix('signals_')}"
+        else:
+            display_label = label.replace("_", " ").title()
+        with columns[index % 3]:
+            st.download_button(
+                display_label,
+                data=path.read_bytes(),
+                file_name=filename,
+                mime="text/csv",
+                width="stretch",
+            )
+
+
 def _render_optimization(payload: dict[str, Any]) -> None:
     optimization = payload.get("optimization") or {}
     if payload.get("mode") != "optimize" or not optimization:
         return
     st.markdown('<div class="section-title">Optimization</div>', unsafe_allow_html=True)
-    cols = st.columns(3)
+    cols = st.columns(6)
     with cols[0]:
-        st.metric("Best score", _formatter(optimization.get("best_score")))
+        st.metric("Best train score", _formatter(optimization.get("best_score")))
     with cols[1]:
-        st.metric("Trials", _formatter(optimization.get("trials"), 0))
+        st.metric("Test PF", _formatter((payload.get("summary") or {}).get("profit_factor"), 3))
     with cols[2]:
+        st.metric("Trials", _formatter(optimization.get("trials"), 0))
+    with cols[3]:
         st.metric(
             "Training fraction",
             f"{_formatter((optimization.get('train_fraction') or 0) * 100, 0)}%",
         )
+    with cols[4]:
+        st.metric("Score", str(optimization.get("score", "")))
+    with cols[5]:
+        st.metric("Windows", _formatter(optimization.get("windows"), 0))
     st.caption(
         f"Best parameters: {json.dumps(optimization.get('best_params', {}), ensure_ascii=False)}"
     )
+    window_results = optimization.get("window_results") or []
+    if window_results:
+        st.dataframe(
+            pd.DataFrame(window_results),
+            hide_index=True,
+            width="stretch",
+            alt="Per-window optimization results",
+        )
+
+
+def _render_bootstrap(payload: dict[str, Any]) -> None:
+    bootstrap = payload.get("bootstrap")
+    if not bootstrap:
+        return
+    with st.expander("Bootstrap confidence intervals", expanded=False):
+        intervals = bootstrap.get("conf_intervals") or []
+        if intervals:
+            st.dataframe(
+                pd.DataFrame(intervals),
+                hide_index=True,
+                width="stretch",
+                alt="Bootstrap confidence intervals",
+            )
+        drawdown = bootstrap.get("drawdown_conf") or []
+        if drawdown:
+            st.caption("Drawdown confidence intervals")
+            st.dataframe(
+                pd.DataFrame(drawdown),
+                hide_index=True,
+                width="stretch",
+                alt="Bootstrap drawdown confidence intervals",
+            )
+        if not intervals and not drawdown:
+            st.json(bootstrap)
 
 
 def _render_run_detail(payload: dict[str, Any]) -> None:
@@ -653,6 +969,21 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
         unsafe_allow_html=True,
     )
     _render_verdict(payload)
+    actions = st.columns(2)
+    with actions[0]:
+        if st.button(
+            "Optimize this setup",
+            key=f"clone_optimize_{run_id}",
+            width="stretch",
+        ):
+            _clone_to_new_run(run_id, "Optimize")
+    with actions[1]:
+        if st.button(
+            "Walkforward this setup",
+            key=f"clone_walkforward_{run_id}",
+            width="stretch",
+        ):
+            _clone_to_new_run(run_id, "Walkforward")
     _render_metrics(payload)
 
     st.markdown('<div class="section-title">Equity and drawdown</div>', unsafe_allow_html=True)
@@ -667,13 +998,21 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
             )
             _render_costs(payload)
 
+    if payload.get("mode") == "walkforward":
+        st.markdown(
+            '<div class="section-title">Walkforward windows</div>',
+            unsafe_allow_html=True,
+        )
+        _render_walkforward(payload)
     _render_optimization(payload)
-
-    st.markdown('<div class="section-title">Test folds</div>', unsafe_allow_html=True)
-    _render_folds(payload)
+    _render_bootstrap(payload)
+    if payload.get("mode") != "walkforward":
+        st.markdown('<div class="section-title">Test folds</div>', unsafe_allow_html=True)
+        _render_folds(payload)
 
     st.markdown('<div class="section-title">Trade ledger</div>', unsafe_allow_html=True)
     _render_trades(payload)
+    _render_artifacts(payload)
 
 
 def _render_dashboard() -> None:
@@ -732,18 +1071,105 @@ def _render_dashboard() -> None:
                 alt="Recent research runs",
             )
             st.markdown('<div class="section-title">Stored data</div>', unsafe_allow_html=True)
-            datasets = list_datasets()
-            st.caption(f"{len(datasets)} local Parquet datasets · no live market feed")
 
 
-def _bounds(symbol: str, timeframe: str) -> tuple[dt.date, dt.date]:
-    bars = load_bars(symbol, timeframe)
-    return bars.start.date(), bars.end.date()
+def _bounds(symbols: tuple[str, ...], timeframe: str) -> tuple[dt.date, dt.date]:
+    panel = load_panel(symbols, timeframe)
+    return panel.start.date(), panel.end.date()
 
 
 @st.cache_data(show_spinner=False)
-def _cached_bounds(symbol: str, timeframe: str) -> tuple[dt.date, dt.date]:
-    return _bounds(symbol, timeframe)
+def _cached_bounds(symbols: tuple[str, ...], timeframe: str) -> tuple[dt.date, dt.date]:
+    return _bounds(symbols, timeframe)
+
+
+def _clone_to_new_run(run_id: str, mode: str) -> None:
+    st.session_state["base_run_id"] = run_id
+    st.session_state["base_run_mode"] = mode
+    st.session_state["base_run_pending"] = True
+    st.session_state["nav_target"] = NAV[1]
+    st.rerun()
+
+
+def _apply_base_run(context: ResearchContext) -> dict[str, Any] | None:
+    run_id = st.session_state.get("base_run_id")
+    if not run_id:
+        return None
+    payload = _load_run(str(run_id))
+    if payload is None:
+        return None
+    if not st.session_state.pop("base_run_pending", False):
+        return payload
+
+    symbols = available_symbols()
+    base_symbols = payload.get("symbols") or str(payload.get("symbol", "")).split(" + ")
+    base_symbols = [symbol for symbol in base_symbols if symbol in symbols]
+    if base_symbols:
+        st.session_state["new_symbols"] = base_symbols
+    timeframes = available_timeframes(base_symbols[0]) if base_symbols else []
+    timeframe = payload.get("timeframe")
+    if timeframe in timeframes:
+        st.session_state["new_timeframe"] = timeframe
+    strategy = payload.get("strategy")
+    if strategy in context.strategies:
+        st.session_state["new_strategy"] = strategy
+
+    st.session_state["new_mode"] = st.session_state.get(
+        "base_run_mode", payload.get("mode", "Backtest").title()
+    )
+    start = pd.Timestamp(payload["start"]).date()
+    end = pd.Timestamp(payload["end"]).date()
+    st.session_state["new_start"] = start
+    st.session_state["new_end"] = end
+
+    settings = payload.get("settings", {})
+    sizing = payload.get("sizing") or settings.get("sizing", {})
+    st.session_state["new_sizing_mode"] = str(sizing.get("mode", "value"))
+    st.session_state["new_target_percent"] = float(sizing.get("target_percent", 0.1))
+    st.session_state["new_size_value"] = float(sizing.get("value", 10000.0))
+    st.session_state["new_size_amount"] = float(sizing.get("amount", 0.01))
+
+    execution = settings.get("execution", {})
+    st.session_state["new_position_mode"] = str(execution.get("position_mode", "default"))
+    max_long = execution.get("max_long_positions")
+    max_short = execution.get("max_short_positions")
+    st.session_state["new_cap_long"] = max_long is not None
+    st.session_state["new_cap_short"] = max_short is not None
+    if max_long is not None:
+        st.session_state["new_max_long"] = int(max_long)
+    if max_short is not None:
+        st.session_state["new_max_short"] = int(max_short)
+    st.session_state["new_leverage"] = float(execution.get("leverage", 1.0))
+    st.session_state["new_interest_rate"] = float(execution.get("interest_rate", 0.0))
+    st.session_state["new_rotation"] = bool(execution.get("rotation", False))
+    st.session_state["new_worst_rank"] = int(execution.get("worst_rank_held", 1))
+    risk = execution.get("risk", {})
+    st.session_state["new_stop_loss"] = float(risk.get("stop_loss_pct") or 0.0)
+    st.session_state["new_take_profit"] = float(risk.get("take_profit_pct") or 0.0)
+    st.session_state["new_trailing_stop"] = float(risk.get("trailing_stop_pct") or 0.0)
+    st.session_state["new_hold_bars"] = int(risk.get("hold_bars") or 0)
+    orders = execution.get("orders", {})
+    st.session_state["new_entry_order"] = str(orders.get("entry_type", "market"))
+    st.session_state["new_exit_order"] = str(orders.get("exit_type", "market"))
+    st.session_state["new_limit_offset"] = float(orders.get("limit_offset_bps", 0.0))
+    st.session_state["new_timeout_bars"] = int(orders.get("timeout_bars") or 0)
+
+    validation = settings.get("validation", {})
+    optimize = settings.get("optimize", {})
+    walkforward = settings.get("walkforward", {})
+    st.session_state["new_max_loss"] = float(validation.get("max_tolerable_loss", 2500.0))
+    st.session_state["new_test_folds"] = int(validation.get("test_folds", 3))
+    st.session_state["new_opt_train_fraction"] = float(validation.get("training_fraction", 0.25))
+    st.session_state["new_trials"] = int(optimize.get("trials", 100))
+    st.session_state["new_sampler"] = str(optimize.get("sampler", "tpe"))
+    st.session_state["new_score"] = str(optimize.get("score", "return_drawdown"))
+    st.session_state["new_opt_windows"] = int(optimize.get("windows", 1))
+    st.session_state["new_windows"] = int(walkforward.get("windows", 3))
+    st.session_state["new_train_fraction"] = float(walkforward.get("train_fraction", 0.25))
+
+    for key, value in (payload.get("params") or {}).items():
+        st.session_state[f"param_{strategy}_{key}"] = value
+    return payload
 
 
 def _render_new_run() -> None:
@@ -752,36 +1178,79 @@ def _render_new_run() -> None:
     if not symbols:
         st.error("No local datasets found in data/bars.")
         return
+    base_payload = _apply_base_run(context)
+    if base_payload is not None:
+        st.caption(f"Copied from {_run_label(base_payload)} · {base_payload['run_id']}")
     st.markdown('<div class="section-title">Configure a run</div>', unsafe_allow_html=True)
-    top = st.columns([1.2, 1.0, 1.2])
+    top = st.columns([1.6, 1.0, 1.2])
     with top[0]:
-        symbol = st.selectbox("Symbol", symbols, key="new_symbol")
-    timeframes = available_timeframes(symbol)
-    if not timeframes:
-        st.error(f"No timeframes found for {symbol}.")
+        selected_symbols = st.multiselect(
+            "Symbols",
+            symbols,
+            default=[symbols[0]],
+            key="new_symbols",
+            help="Select one or more symbols. PyBroker runs them as one portfolio.",
+        )
+    if not selected_symbols:
+        st.error("Select at least one symbol.")
         return
-    default_timeframe = "1h" if "1h" in timeframes else timeframes[0]
+    common_timeframes = [
+        timeframe
+        for timeframe in available_timeframes(selected_symbols[0])
+        if all(timeframe in available_timeframes(symbol) for symbol in selected_symbols)
+    ]
+    if not common_timeframes:
+        st.error("The selected symbols do not share a timeframe.")
+        return
+    default_timeframe = "1h" if "1h" in common_timeframes else common_timeframes[0]
     with top[1]:
         timeframe = st.selectbox(
             "Timeframe",
-            timeframes,
-            index=timeframes.index(default_timeframe),
+            common_timeframes,
+            index=common_timeframes.index(default_timeframe),
             key="new_timeframe",
         )
     strategies = list(context.strategies)
     with top[2]:
-        strategy = st.selectbox("Strategy", strategies, key="new_strategy")
+        strategy = st.selectbox(
+            "Strategy", strategies, key="new_strategy", format_func=translate_text
+        )
 
     mode = st.segmented_control(
         "Mode",
         ["Backtest", "Optimize", "Walkforward"],
         default="Backtest",
+        format_func=translate_text,
         key="new_mode",
         width="stretch",
     )
-    minimum, maximum = _cached_bounds(symbol, timeframe)
+    minimum, maximum = _cached_bounds(tuple(selected_symbols), timeframe)
     default_start = max(minimum, maximum - dt.timedelta(days=730))
+    bounds_key = (tuple(selected_symbols), timeframe, minimum, maximum)
+    if (
+        st.session_state.get("date_bounds_key") != bounds_key
+        or "new_start" not in st.session_state
+        or "new_end" not in st.session_state
+    ):
+        st.session_state["date_bounds_key"] = bounds_key
+        start_value = st.session_state.get("new_start", default_start)
+        end_value = st.session_state.get("new_end", maximum)
+        if not isinstance(start_value, dt.date):
+            start_value = default_start
+        if not isinstance(end_value, dt.date):
+            end_value = maximum
+        if start_value < minimum or start_value > maximum:
+            start_value = default_start
+        if end_value < minimum or end_value > maximum:
+            end_value = maximum
+        if start_value >= end_value:
+            start_value = max(minimum, end_value - dt.timedelta(days=1))
+            if start_value >= end_value:
+                start_value = minimum
+        st.session_state["new_start"] = start_value
+        st.session_state["new_end"] = end_value
     strategy_config = context.strategies[strategy]
+    execution = context.settings.get("execution", {})
 
     with st.form("new_run_form", border=True):
         st.markdown('<div class="eyebrow">Parameters</div>', unsafe_allow_html=True)
@@ -798,16 +1267,10 @@ def _render_new_run() -> None:
                         step=float(item["step"]),
                         key=f"param_{strategy}_{item['name']}",
                     )
-        else:
-            st.caption(
-                "Optimize searches the ranges in config/strategies.json on the first 25% of the range."
-            )
-
         date_cols = st.columns(2)
         with date_cols[0]:
             start_date = st.date_input(
                 "Start",
-                value=default_start,
                 min_value=minimum,
                 max_value=maximum,
                 key="new_start",
@@ -815,19 +1278,207 @@ def _render_new_run() -> None:
         with date_cols[1]:
             end_date = st.date_input(
                 "End",
-                value=maximum,
                 min_value=minimum,
                 max_value=maximum,
                 key="new_end",
             )
+
+        sizing_cols = st.columns(3)
+        sizing_config = context.settings["sizing"]
+        with sizing_cols[0]:
+            sizing_mode = st.selectbox(
+                "Sizing mode",
+                ["target_percent", "value", "amount"],
+                index=["target_percent", "value", "amount"].index(
+                    str(sizing_config.get("mode", "value"))
+                ),
+                format_func=translate_text,
+                key="new_sizing_mode",
+            )
+            target_percent = float(sizing_config.get("target_percent", 0.1))
+            size_value = float(sizing_config.get("value", sizing_config.get("notional", 10000.0)))
+            size_amount = float(sizing_config.get("amount", 0.01))
+        with sizing_cols[1]:
+            if sizing_mode == "target_percent":
+                target_percent = st.number_input(
+                    "Target % of equity",
+                    min_value=0.001,
+                    max_value=1.0,
+                    value=target_percent,
+                    step=0.05,
+                    key="new_target_percent",
+                )
+            elif sizing_mode == "value":
+                size_value = st.number_input(
+                    "Fixed value",
+                    min_value=1.0,
+                    value=size_value,
+                    step=1000.0,
+                    key="new_size_value",
+                )
+            else:
+                size_amount = st.number_input(
+                    "Fixed quantity",
+                    min_value=0.000001,
+                    value=size_amount,
+                    step=0.01,
+                    format="%.6f",
+                    key="new_size_amount",
+                )
+        with sizing_cols[2]:
+            position_mode = st.selectbox(
+                "Position mode",
+                ["default", "long_only", "short_only"],
+                index=["default", "long_only", "short_only"].index(
+                    str(execution.get("position_mode", "default"))
+                ),
+                format_func=translate_text,
+                key="new_position_mode",
+            )
+
+        with st.expander("Execution limits", expanded=False):
+            cap_long = st.checkbox(
+                "Cap long positions",
+                value=execution.get("max_long_positions") is not None,
+                key="new_cap_long",
+            )
+            max_long = None
+            if cap_long:
+                max_long = st.number_input(
+                    "Max long positions",
+                    min_value=1,
+                    value=int(execution.get("max_long_positions") or 1),
+                    step=1,
+                    key="new_max_long",
+                )
+            cap_short = st.checkbox(
+                "Cap short positions",
+                value=execution.get("max_short_positions") is not None,
+                key="new_cap_short",
+            )
+            max_short = None
+            if cap_short:
+                max_short = st.number_input(
+                    "Max short positions",
+                    min_value=1,
+                    value=int(execution.get("max_short_positions") or 1),
+                    step=1,
+                    key="new_max_short",
+                )
+
+            lev_cols = st.columns(2)
+            with lev_cols[0]:
+                leverage = st.number_input(
+                    "Leverage",
+                    min_value=1.0,
+                    value=float(execution.get("leverage", 1.0)),
+                    step=0.1,
+                    key="new_leverage",
+                )
+            with lev_cols[1]:
+                interest_rate = st.number_input(
+                    "Interest rate",
+                    min_value=0.0,
+                    value=float(execution.get("interest_rate", 0.0)),
+                    step=0.01,
+                    key="new_interest_rate",
+                )
+            rotation = st.checkbox(
+                "Enable rotation",
+                value=bool(execution.get("rotation", False)),
+                key="new_rotation",
+            )
+            worst_rank = st.number_input(
+                "Worst rank held",
+                min_value=1,
+                value=int(execution.get("worst_rank_held", 1)),
+                step=1,
+                key="new_worst_rank",
+                disabled=not rotation,
+            )
+
+            st.markdown('<div class="eyebrow">Risk</div>', unsafe_allow_html=True)
+            risk = execution.get("risk", {})
+            risk_cols = st.columns(4)
+            with risk_cols[0]:
+                stop_loss = st.number_input(
+                    "Stop loss %",
+                    min_value=0.0,
+                    value=float(risk.get("stop_loss_pct") or 0.0),
+                    step=0.1,
+                    key="new_stop_loss",
+                )
+            with risk_cols[1]:
+                take_profit = st.number_input(
+                    "Take profit %",
+                    min_value=0.0,
+                    value=float(risk.get("take_profit_pct") or 0.0),
+                    step=0.1,
+                    key="new_take_profit",
+                )
+            with risk_cols[2]:
+                trailing_stop = st.number_input(
+                    "Trailing stop %",
+                    min_value=0.0,
+                    value=float(risk.get("trailing_stop_pct") or 0.0),
+                    step=0.1,
+                    key="new_trailing_stop",
+                )
+            with risk_cols[3]:
+                hold_bars = st.number_input(
+                    "Hold bars",
+                    min_value=0,
+                    value=int(risk.get("hold_bars") or 0),
+                    step=1,
+                    key="new_hold_bars",
+                )
+
+            st.markdown('<div class="eyebrow">Orders</div>', unsafe_allow_html=True)
+            orders = execution.get("orders", {})
+            order_cols = st.columns(4)
+            with order_cols[0]:
+                entry_order = st.selectbox(
+                    "Entry order",
+                    ["market", "limit"],
+                    index=["market", "limit"].index(str(orders.get("entry_type", "market"))),
+                    format_func=translate_text,
+                    key="new_entry_order",
+                )
+            with order_cols[1]:
+                exit_order = st.selectbox(
+                    "Exit order",
+                    ["market", "limit"],
+                    index=["market", "limit"].index(str(orders.get("exit_type", "market"))),
+                    format_func=translate_text,
+                    key="new_exit_order",
+                )
+            with order_cols[2]:
+                limit_offset = st.number_input(
+                    "Limit offset bps",
+                    min_value=0.0,
+                    value=float(orders.get("limit_offset_bps", 0.0)),
+                    step=1.0,
+                    key="new_limit_offset",
+                )
+            with order_cols[3]:
+                timeout_bars = st.number_input(
+                    "Timeout bars",
+                    min_value=0,
+                    value=int(orders.get("timeout_bars") or 0),
+                    step=1,
+                    key="new_timeout_bars",
+                )
 
         trials = None
         sampler = None
         max_loss = None
         windows = None
         train_fraction = None
+        test_folds = None
+        score = None
+        opt_windows = None
         if mode == "Optimize":
-            opt_cols = st.columns(3)
+            opt_cols = st.columns(4)
             with opt_cols[0]:
                 trials = st.number_input(
                     "Trials",
@@ -842,9 +1493,53 @@ def _render_new_run() -> None:
                     "Sampler",
                     ["tpe", "grid", "random"],
                     index=0,
+                    format_func=translate_text,
                     key="new_sampler",
                 )
             with opt_cols[2]:
+                train_fraction = st.number_input(
+                    "Train fraction",
+                    min_value=0.05,
+                    max_value=0.90,
+                    value=float(context.settings["validation"]["training_fraction"]),
+                    step=0.05,
+                    key="new_opt_train_fraction",
+                )
+            with opt_cols[3]:
+                test_folds = st.number_input(
+                    "Test folds",
+                    min_value=1,
+                    max_value=12,
+                    value=int(context.settings["validation"]["test_folds"]),
+                    step=1,
+                    key="new_test_folds",
+                )
+            score_windows = st.columns(3)
+            with score_windows[0]:
+                score = st.selectbox(
+                    "Score",
+                    [
+                        "return_drawdown",
+                        "profit_factor",
+                        "sharpe",
+                        "sortino",
+                        "expectancy",
+                        "total_return",
+                    ],
+                    index=0,
+                    format_func=translate_text,
+                    key="new_score",
+                )
+            with score_windows[1]:
+                opt_windows = st.number_input(
+                    "Optimization windows",
+                    min_value=1,
+                    max_value=24,
+                    value=int(context.settings["optimize"].get("windows", 1)),
+                    step=1,
+                    key="new_opt_windows",
+                )
+            with score_windows[2]:
                 max_loss = st.number_input(
                     "Max tolerable loss",
                     min_value=0.0,
@@ -876,20 +1571,53 @@ def _render_new_run() -> None:
         submitted = st.form_submit_button("Run PyBroker", width="stretch")
 
     if not submitted:
-        st.caption(
-            "Backtest is descriptive. Optimize is the guarded 25% train + 3 test-fold workflow."
-        )
         return
     if start_date >= end_date:
         st.error("Start must be before end.")
         return
 
+    if rotation and max_long is None and max_short is None:
+        st.error("Rotation requires at least one position cap.")
+        return
+    execution["position_mode"] = position_mode
+    execution["max_long_positions"] = max_long
+    execution["max_short_positions"] = max_short
+    execution["leverage"] = float(leverage)
+    execution["interest_rate"] = float(interest_rate)
+    execution["rotation"] = bool(rotation)
+    execution["worst_rank_held"] = int(worst_rank)
+    execution["risk"] = {
+        "stop_loss_pct": float(stop_loss) if stop_loss else None,
+        "take_profit_pct": float(take_profit) if take_profit else None,
+        "trailing_stop_pct": float(trailing_stop) if trailing_stop else None,
+        "hold_bars": int(hold_bars) if hold_bars else None,
+    }
+    execution["orders"] = {
+        "entry_type": entry_order,
+        "exit_type": exit_order,
+        "limit_offset_bps": float(limit_offset),
+        "timeout_bars": int(timeout_bars) if timeout_bars else None,
+    }
+    context.settings["execution"] = execution
+    context.settings["sizing"].update(
+        {
+            "mode": sizing_mode,
+            "target_percent": float(target_percent),
+            "value": float(size_value),
+            "amount": float(size_amount),
+        }
+    )
+
     try:
-        with st.status(f"Running {mode.lower()} on {symbol} {timeframe}", expanded=True) as status:
-            st.write("Loaded configuration and data bounds.")
+        with st.status(
+            f"Running {mode.lower()} on {' + '.join(selected_symbols)} {timeframe}",
+            expanded=True,
+        ) as status:
+            progress = st.progress(0.0, text="Preparing run...")
             if mode == "Backtest":
+                progress.progress(0.15, text="Running backtest...")
                 run_id, payload = run_backtest_job(
-                    symbol=symbol,
+                    symbols=selected_symbols,
                     timeframe=timeframe,
                     strategy=strategy,
                     params=params,
@@ -898,20 +1626,35 @@ def _render_new_run() -> None:
                     context=context,
                 )
             elif mode == "Optimize":
+                trial_total = int(trials or context.settings["optimize"]["trials"])
+
+                def update_trial(done: int, total: int) -> None:
+                    progress.progress(
+                        min(0.05 + 0.8 * done / max(total, 1), 0.85),
+                        text=f"Optimization trial {done}/{total}",
+                    )
+
+                progress.progress(0.05, text="Starting optimization...")
                 run_id, payload = run_optimize_job(
-                    symbol=symbol,
+                    symbols=selected_symbols,
                     timeframe=timeframe,
                     strategy=strategy,
                     start=str(start_date),
                     end=str(end_date),
-                    trials=int(trials or context.settings["optimize"]["trials"]),
+                    trials=trial_total,
                     sampler=sampler,
                     max_tolerable_loss=float(max_loss or 0.0),
+                    train_fraction=float(train_fraction or 0.25),
+                    test_folds=int(test_folds or 3),
+                    score=score,
+                    opt_windows=int(opt_windows or 1),
+                    on_trial=update_trial,
                     context=context,
                 )
             else:
+                progress.progress(0.15, text="Running walkforward...")
                 run_id, payload = run_walkforward_job(
-                    symbol=symbol,
+                    symbols=selected_symbols,
                     timeframe=timeframe,
                     strategy=strategy,
                     params=params,
@@ -925,13 +1668,14 @@ def _render_new_run() -> None:
                     ),
                     context=context,
                 )
+            progress.progress(1.0, text="Run complete")
             status.update(
                 label=f"Run complete: {payload.get('label', run_id)}",
                 state="complete",
                 expanded=False,
             )
         st.session_state["selected_run"] = run_id
-        st.session_state["nav_target"] = "🧾 Runs"
+        st.session_state["nav_target"] = NAV[2]
         st.rerun()
     except Exception as exc:  # noqa: BLE001 - the UI must show the actual failure
         st.error(f"Run failed: {type(exc).__name__}: {exc}")
@@ -998,23 +1742,104 @@ def _render_data() -> None:
         column_config={"bytes": st.column_config.NumberColumn("Bytes", format="%d")},
         alt="Local Parquet datasets",
     )
-    st.caption("Local Parquet bar store. No live data provider is connected.")
+
+
+def _inject_label_help() -> None:
+    payload = json.dumps(help_labels(), ensure_ascii=False)
+    script = """
+<script>
+const HELP = __HELP__;
+const doc = window.parent.document;
+function applyHelp() {
+    doc.querySelectorAll('label[data-testid="stWidgetLabel"]').forEach((label) => {
+        const text = ((label.querySelector('p') || {}).innerText || '').trim();
+        if (HELP[text]) {
+            label.setAttribute('title', HELP[text]);
+        }
+        const icon = label.querySelector('[data-testid="stTooltipIcon"]');
+        if (icon) {
+            icon.style.display = 'none';
+        }
+    });
+}
+applyHelp();
+setInterval(applyHelp, 1000);
+</script>
+""".replace("__HELP__", payload)
+    components.html(script, height=0)
 
 
 def main() -> None:
+    st.session_state.setdefault("lang", "fa")
     st.markdown(_css(), unsafe_allow_html=True)
+    if current_lang() == "fa":
+        st.markdown(_rtl_css(), unsafe_allow_html=True)
     if "nav_target" in st.session_state:
         st.session_state["nav"] = st.session_state.pop("nav_target")
     with st.sidebar:
         st.markdown('<div class="brand">Edge Bench</div>', unsafe_allow_html=True)
         st.markdown('<div class="brand-sub">PyBroker research desk</div>', unsafe_allow_html=True)
-        page = st.radio("Navigation", NAV, key="nav", label_visibility="collapsed")
+        language_button = "English" if current_lang() == "fa" else "فارسی"
+        if st.button(language_button, key="lang_toggle"):
+            st.session_state["lang"] = "en" if current_lang() == "fa" else "fa"
+            st.rerun()
+        page = st.radio(
+            "Navigation",
+            NAV,
+            format_func=translate_text,
+            key="nav",
+            label_visibility="collapsed",
+        )
         st.divider()
         runs = _load_index()
-        st.caption(f"{len(runs)} stored runs")
-        st.caption("PyBroker / local only")
+        datasets = list_datasets()
+        candidates = sum(1 for row in runs if str(row.get("verdict", "")) == "PAPER-TEST")
+        rejected = sum(1 for row in runs if str(row.get("verdict", "")) == "REJECT")
         if runs:
-            st.caption(f"Latest: {_row_label(runs[0])}")
+            latest = runs[0]
+            raw_status = str(latest.get("verdict", "UNSCORED"))
+            status_label = _row_status(latest)
+            status_class = {
+                "PAPER-TEST": "paper",
+                "REJECT": "reject",
+                "INCONCLUSIVE": "inconclusive",
+            }.get(raw_status, "unscored")
+        else:
+            status_label = translate_text("No runs")
+            status_class = "unscored"
+        st.markdown(
+            f"""
+            <div class="workspace">
+                <div class="workspace-title">{html.escape(translate_text("Workspace"))}</div>
+                <div class="workspace-status {status_class}">{html.escape(status_label)}</div>
+                <div class="workspace-grid">
+                    <div class="workspace-item">{html.escape(translate_text("Runs"))}<span class="workspace-value">{len(runs)}</span></div>
+                    <div class="workspace-item">{html.escape(translate_text("Candidates"))}<span class="workspace-value">{candidates}</span></div>
+                    <div class="workspace-item">{html.escape(translate_text("Rejected"))}<span class="workspace-value">{rejected}</span></div>
+                    <div class="workspace-item">{html.escape(translate_text("Data"))}<span class="workspace-value">{len(datasets)}</span></div>
+                </div>
+                <div class="workspace-meta">PyBroker · Local · UTC</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if st.button(translate_text("New run"), key="sidebar_new_run", width="stretch"):
+            st.session_state["nav_target"] = NAV[1]
+            st.rerun()
+        if st.button(translate_text("Settings"), key="sidebar_settings", width="stretch"):
+            st.session_state["nav_target"] = NAV[4]
+            st.rerun()
+        if runs:
+            latest_report = reports_dir() / f"{runs[0]['run_id']}.html"
+            if latest_report.exists():
+                st.download_button(
+                    translate_text("Latest report"),
+                    data=latest_report.read_bytes(),
+                    file_name=latest_report.name,
+                    mime="text/html",
+                    key="sidebar_latest_report",
+                    width="stretch",
+                )
     _render_hero()
     if page == NAV[0]:
         _render_dashboard()
@@ -1022,8 +1847,11 @@ def main() -> None:
         _render_new_run()
     elif page == NAV[2]:
         _render_runs()
-    else:
+    elif page == NAV[3]:
         _render_data()
+    else:
+        render_settings(ResearchContext.load(PROJECT_ROOT))
+    _inject_label_help()
 
 
 if __name__ == "__main__":
