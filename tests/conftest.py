@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,28 @@ def quiet_pybroker():
 
 @pytest.fixture()
 def context() -> ResearchContext:
-    return ResearchContext.load(PROJECT_ROOT)
+    base = ResearchContext.load(PROJECT_ROOT)
+    settings = copy.deepcopy(base.settings)
+    settings["sizing"].update(
+        {
+            "initial_cash": 100_000.0,
+            "mode": "value",
+            "value": 10_000.0,
+        }
+    )
+    settings["validation"].update(
+        {
+            "training_fraction": 0.25,
+            "test_folds": 3,
+        }
+    )
+    return ResearchContext(
+        settings=settings,
+        costs=base.costs,
+        strategies=base.strategies,
+        instruments=base.instruments,
+        root=base.root,
+    )
 
 
 @pytest.fixture()

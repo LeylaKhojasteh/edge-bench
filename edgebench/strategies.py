@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -10,6 +9,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pybroker import ExecContext, Hyperparam, Indicator, hyperparam, indicator
+
+from edgebench.sizing import SizingConfig
 
 
 class StrategyError(RuntimeError):
@@ -23,6 +24,7 @@ class StrategySpec:
     hyperparams: list[Hyperparam] = field(default_factory=list)
     indicators: list[Indicator] = field(default_factory=list)
     execute: Callable[..., None] | None = None
+    score: Callable[..., None] | None = None
     defaults: dict[str, Any] = field(default_factory=dict)
     user_to_internal: dict[str, str] = field(default_factory=dict)
     warmup: int = 20
@@ -65,20 +67,20 @@ def _rsi(data: Any, period: int) -> np.ndarray:
     return values.replace([np.inf, -np.inf], np.nan).to_numpy()
 
 
-def _target_shares(ctx: ExecContext, notional: float, step: float, precision: int) -> float:
-    price = float(np.asarray(ctx.close).reshape(-1)[-1])
-    if not math.isfinite(price) or price <= 0:
-        return 0.0
-    shares = math.floor((notional / price) / step) * step
-    shares = round(shares, precision)
-    return max(shares, 0.0)
+def _target_shares(
+    ctx: ExecContext,
+    sizing: SizingConfig,
+    step: float,
+    precision: int,
+) -> float:
+    return sizing.shares(ctx, step=step, precision=precision)
 
 
 def _build_ema_cross(
     name: str,
     spec: Mapping[str, Any],
     *,
-    notional: float,
+    sizing: SizingConfig,
     step: float,
     precision: int,
 ) -> StrategySpec:
@@ -112,11 +114,18 @@ def _build_ema_cross(
         cross_down = fast[-2] >= slow[-2] and fast[-1] < slow[-1]
         position = ctx.long_pos()
         if position is None and cross_up:
-            shares = _target_shares(ctx, notional, step, precision)
+            shares = _target_shares(ctx, sizing, step, precision)
             if shares > 0:
                 ctx.buy_shares = shares
         elif position is not None and cross_down:
             ctx.sell_all_shares()
+
+    def score(ctx: ExecContext) -> None:
+        fast = ctx.indicator(f"{name}_ema_fast")
+        slow = ctx.indicator(f"{name}_ema_slow")
+        if len(fast) < 1 or np.isnan(fast[-1]) or np.isnan(slow[-1]):
+            return
+        ctx.long_score = float(fast[-1] - slow[-1])
 
     return StrategySpec(
         name=name,
@@ -124,6 +133,7 @@ def _build_ema_cross(
         hyperparams=[fast_hp, slow_hp],
         indicators=[fast_ind, slow_ind],
         execute=execute,
+        score=score,
         defaults={
             f"{name}_fast": float(params["fast"]["default"]),
             f"{name}_slow": float(params["slow"]["default"]),
@@ -137,7 +147,7 @@ def _build_rsi_reversion(
     name: str,
     spec: Mapping[str, Any],
     *,
-    notional: float,
+    sizing: SizingConfig,
     step: float,
     precision: int,
 ) -> StrategySpec:
@@ -174,11 +184,17 @@ def _build_rsi_reversion(
             return
         position = ctx.long_pos()
         if position is None and values[-1] < entry_level:
-            shares = _target_shares(ctx, notional, step, precision)
+            shares = _target_shares(ctx, sizing, step, precision)
             if shares > 0:
                 ctx.buy_shares = shares
         elif position is not None and values[-1] > exit_level:
             ctx.sell_all_shares()
+
+    def score(ctx: ExecContext) -> None:
+        values = ctx.indicator(f"{name}_rsi")
+        if len(values) < 1 or np.isnan(values[-1]):
+            return
+        ctx.long_score = float(100.0 - values[-1])
 
     return StrategySpec(
         name=name,
@@ -186,6 +202,7 @@ def _build_rsi_reversion(
         hyperparams=[entry_hp, exit_hp],
         indicators=[rsi_ind],
         execute=execute,
+        score=score,
         defaults={
             f"{name}_entry": float(params["entry"]["default"]),
             f"{name}_exit": float(params["exit"]["default"]),
@@ -195,8 +212,87 @@ def _build_rsi_reversion(
     )
 
 
+def _build_ema_cross_ls(
+    name: str,
+    spec: Mapping[str, Any],
+    *,
+    sizing: SizingConfig,
+    step: float,
+    precision: int,
+) -> StrategySpec:
+    params = {item["name"]: item for item in spec["params"]}
+    if set(params) != {"fast", "slow"}:
+        raise StrategyError("ema_cross_ls must define fast and slow parameters")
+
+    fast_hp = hyperparam(
+        f"{name}_fast",
+        default=float(params["fast"]["default"]),
+        low=float(params["fast"]["low"]),
+        high=float(params["fast"]["high"]),
+        step=float(params["fast"]["step"]),
+    )
+    slow_hp = hyperparam(
+        f"{name}_slow",
+        default=float(params["slow"]["default"]),
+        low=float(params["slow"]["low"]),
+        high=float(params["slow"]["high"]),
+        step=float(params["slow"]["step"]),
+    )
+    fast_ind = indicator(f"{name}_ema_fast", _ema, period=fast_hp)
+    slow_ind = indicator(f"{name}_ema_slow", _ema, period=slow_hp)
+
+    def execute(ctx: ExecContext) -> None:
+        fast = ctx.indicator(f"{name}_ema_fast")
+        slow = ctx.indicator(f"{name}_ema_slow")
+        if len(fast) < 2 or np.isnan(fast[-1]) or np.isnan(slow[-1]):
+            return
+        cross_up = fast[-2] <= slow[-2] and fast[-1] > slow[-1]
+        cross_down = fast[-2] >= slow[-2] and fast[-1] < slow[-1]
+        long_position = ctx.long_pos()
+        short_position = ctx.short_pos()
+        if cross_up:
+            if short_position is not None:
+                ctx.cover_all_shares()
+            elif long_position is None:
+                shares = _target_shares(ctx, sizing, step, precision)
+                if shares > 0:
+                    ctx.buy_shares = shares
+        elif cross_down:
+            if long_position is not None:
+                ctx.sell_all_shares()
+            elif short_position is None:
+                shares = _target_shares(ctx, sizing, step, precision)
+                if shares > 0:
+                    ctx.sell_shares = shares
+
+    def score(ctx: ExecContext) -> None:
+        fast = ctx.indicator(f"{name}_ema_fast")
+        slow = ctx.indicator(f"{name}_ema_slow")
+        if len(fast) < 1 or np.isnan(fast[-1]) or np.isnan(slow[-1]):
+            return
+        spread = float(fast[-1] - slow[-1])
+        ctx.long_score = spread
+        ctx.short_score = -spread
+
+    return StrategySpec(
+        name=name,
+        display_name=str(spec.get("display_name", name)),
+        hyperparams=[fast_hp, slow_hp],
+        indicators=[fast_ind, slow_ind],
+        execute=execute,
+        score=score,
+        defaults={
+            f"{name}_fast": float(params["fast"]["default"]),
+            f"{name}_slow": float(params["slow"]["default"]),
+        },
+        user_to_internal={"fast": f"{name}_fast", "slow": f"{name}_slow"},
+        warmup=max(20, int(params["slow"]["default"]) + 5),
+    )
+
+
 _BUILDERS: dict[str, Callable[..., StrategySpec]] = {
     "ema_cross": _build_ema_cross,
+    "ema_cross_ls": _build_ema_cross_ls,
     "rsi_reversion": _build_rsi_reversion,
 }
 
@@ -205,7 +301,7 @@ def build_strategy(
     name: str,
     strategies_config: Mapping[str, Any],
     *,
-    notional: float,
+    sizing: SizingConfig,
     quantity_step: float,
     quantity_precision: int,
 ) -> StrategySpec:
@@ -213,12 +309,12 @@ def build_strategy(
         raise StrategyError(f"Unknown strategy: {name!r}")
     if name not in _BUILDERS:
         raise StrategyError(f"No PyBroker builder registered for {name!r}")
-    if notional <= 0 or quantity_step <= 0:
-        raise StrategyError("notional and quantity_step must be positive")
+    if quantity_step <= 0:
+        raise StrategyError("quantity_step must be positive")
     return _BUILDERS[name](
         name,
         strategies_config[name],
-        notional=notional,
+        sizing=sizing,
         step=quantity_step,
         precision=quantity_precision,
     )

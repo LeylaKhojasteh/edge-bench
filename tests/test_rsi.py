@@ -5,7 +5,7 @@ from edgebench.research import ResearchContext, run_backtest_job
 
 def test_rsi_reversion_runs(context: ResearchContext, temp_output):
     run_id, payload = run_backtest_job(
-        symbol="BTCUSDT",
+        symbols=["BTCUSDT"],
         timeframe="1h",
         strategy="rsi_reversion",
         params={"entry": 30, "exit": 55},

@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from edgebench.config import (
     runs_dir,
 )
 from edgebench.costs import CostModel, load_cost_model
-from edgebench.data import BarSet, load_bars
+from edgebench.data import BarPanel, load_panel
 from edgebench.engine import (
     OptimizationOutcome,
     configure_output,
@@ -33,13 +34,18 @@ from edgebench.engine import (
     run_optimize,
     run_walkforward,
 )
+from edgebench.sizing import SizingConfig
 from edgebench.strategies import StrategySpec, build_strategy
 from edgebench.trades import (
     build_trades,
     concat_trades,
     summary_metrics,
 )
-from edgebench.validation import split_test_folds, validate_trades
+from edgebench.validation import (
+    split_test_folds,
+    validate_trades,
+    walkforward_windows,
+)
 
 
 def _now() -> str:
@@ -90,27 +96,37 @@ class ResearchContext:
         )
 
 
+def _symbols(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str):
+        return (value,)
+    return tuple(dict.fromkeys(str(item) for item in value))
+
+
 def _spec(
     context: ResearchContext,
     strategy: str,
-    symbol: str,
+    symbols: Any,
     timeframe: str,
     params: dict[str, Any] | None,
     *,
     start: Any = None,
     end: Any = None,
-) -> tuple[StrategySpec, CostModel, BarSet]:
-    bars = load_bars(symbol, timeframe, start=start, end=end, root=context.root)
-    model = load_cost_model(context.costs, symbol)
-    sizing = context.settings["sizing"]
+    notional: float | None = None,
+    sizing: SizingConfig | None = None,
+) -> tuple[StrategySpec, dict[str, CostModel], BarPanel, SizingConfig]:
+    symbol_list = _symbols(symbols)
+    panel = load_panel(symbol_list, timeframe, start=start, end=end, root=context.root)
+    models = {symbol: load_cost_model(context.costs, symbol) for symbol in symbol_list}
+    resolved = sizing or SizingConfig.from_settings(context.settings, notional=notional)
+    sizing_settings = context.settings["sizing"]
     spec = build_strategy(
         strategy,
         context.strategies,
-        notional=float(sizing["notional"]),
-        quantity_step=float(sizing["quantity_step"]),
-        quantity_precision=int(sizing["quantity_precision"]),
+        sizing=resolved,
+        quantity_step=float(sizing_settings["quantity_step"]),
+        quantity_precision=int(sizing_settings["quantity_precision"]),
     )
-    return spec, model, bars
+    return spec, models, panel, resolved
 
 
 def _metrics_payload(result: Any) -> list[dict[str, Any]]:
@@ -139,6 +155,7 @@ def _equity(trades: pd.DataFrame, initial_cash: float) -> pd.DataFrame:
 
 STRATEGY_LABELS = {
     "ema_cross": "EMA Cross",
+    "ema_cross_ls": "EMA Cross Long/Short",
     "rsi_reversion": "RSI Reversion",
 }
 MODE_LABELS = {
@@ -150,14 +167,14 @@ MODE_LABELS = {
 
 def _human_label(
     *,
-    symbol: str,
+    symbols: tuple[str, ...],
     timeframe: str,
     strategy: str,
     mode: str,
     params: dict[str, Any] | None,
 ) -> str:
     parts = [
-        f"{symbol} {timeframe}",
+        f"{' + '.join(symbols)} {timeframe}",
         STRATEGY_LABELS.get(strategy, strategy.replace("_", " ").title()),
         MODE_LABELS.get(mode, mode.title()),
     ]
@@ -168,20 +185,49 @@ def _human_label(
                 value = int(value)
             rendered.append(f"{key}={value}")
         parts.append(", ".join(rendered))
-    return " · ".join(parts)
+    return " / ".join(parts)
+
+
+def _window_payload(result: Any, spec: StrategySpec) -> list[dict[str, Any]]:
+    windows = getattr(result, "windows", None) or ()
+    rows = []
+    for index, window in enumerate(windows, start=1):
+        rows.append(
+            {
+                "window": index,
+                "params": spec.public_params(dict(window.params)),
+                "train_score": _json_safe(window.train_score),
+                "train_start": _json_safe(window.train_start_date),
+                "train_end": _json_safe(window.train_end_date),
+                "test_start": _json_safe(window.test_start_date),
+                "test_end": _json_safe(window.test_end_date),
+            }
+        )
+    return rows
+
+
+def _bootstrap_payload(result: Any) -> dict[str, Any] | None:
+    if result is None or getattr(result, "bootstrap", None) is None:
+        return None
+    try:
+        return _json_safe(result.bootstrap.to_json())
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 def _run_payload(
     *,
     run_id: str,
     mode: str,
-    symbol: str,
+    symbols: tuple[str, ...],
     timeframe: str,
     strategy: str,
     params: dict[str, Any],
-    bars: BarSet,
-    model: CostModel,
+    panel: BarPanel,
+    models: dict[str, CostModel],
     settings: dict[str, Any],
+    notional: float,
+    sizing: dict[str, Any],
     trades: pd.DataFrame,
     summary: dict[str, Any],
     validation: dict[str, Any] | None = None,
@@ -189,12 +235,19 @@ def _run_payload(
     train_summary: dict[str, Any] | None = None,
     pybroker_metrics: list[dict[str, Any]] | None = None,
     fold_metrics: list[dict[str, Any]] | None = None,
+    bootstrap: dict[str, Any] | None = None,
     warnings: list[str] | None = None,
 ) -> dict[str, Any]:
+    warnings = list(warnings or [])
+    currencies = {model.currency for model in models.values()}
+    if len(currencies) > 1:
+        warnings.append(
+            "Multiple quote currencies are present; portfolio P&L is summed across them."
+        )
     payload = {
         "run_id": run_id,
         "label": _human_label(
-            symbol=symbol,
+            symbols=symbols,
             timeframe=timeframe,
             strategy=strategy,
             mode=mode,
@@ -202,16 +255,31 @@ def _run_payload(
         ),
         "created_at": _now(),
         "mode": mode,
-        "symbol": symbol,
+        "symbol": " + ".join(symbols),
+        "symbols": list(symbols),
         "timeframe": timeframe,
         "strategy": strategy,
         "params": params,
-        "start": bars.start.isoformat(),
-        "end": bars.end.isoformat(),
-        "bars": int(len(bars.frame)),
-        "data_path": str(bars.path),
-        "data_sha256": bars.sha256,
-        "cost_model": model.to_dict(),
+        "start": panel.start.isoformat(),
+        "end": panel.end.isoformat(),
+        "bars": int(len(panel.frame)),
+        "data": [
+            {
+                "symbol": symbol,
+                "path": str(part.path),
+                "sha256": part.sha256,
+                "start": part.start.isoformat(),
+                "end": part.end.isoformat(),
+                "bars": int(len(part.frame)),
+            }
+            for symbol, part in panel.parts.items()
+        ],
+        "data_path": (str(next(iter(panel.parts.values())).path) if len(symbols) == 1 else None),
+        "data_sha256": (next(iter(panel.parts.values())).sha256 if len(symbols) == 1 else None),
+        "cost_model": models[symbols[0]].to_dict() if len(symbols) == 1 else None,
+        "cost_models": {symbol: model.to_dict() for symbol, model in models.items()},
+        "notional": notional,
+        "sizing": sizing,
         "settings": settings,
         "summary": summary,
         "train_summary": train_summary,
@@ -219,16 +287,27 @@ def _run_payload(
         "optimization": optimization,
         "pybroker_metrics": pybroker_metrics or [],
         "fold_metrics": fold_metrics or [],
+        "bootstrap": bootstrap,
         "warnings": warnings or [],
     }
     payload["spec_hash"] = _hash_payload(payload)
     return payload
 
 
+def _artifact_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    if isinstance(frame.index, pd.MultiIndex):
+        return frame.reset_index()
+    name = frame.index.name
+    if name is not None and name not in frame.columns:
+        return frame.reset_index()
+    return frame
+
+
 def _write_run(
     context: ResearchContext,
     payload: dict[str, Any],
     trades: pd.DataFrame,
+    result: Any = None,
 ) -> Path:
     directory = runs_dir(context.root) / payload["run_id"]
     directory.mkdir(parents=True, exist_ok=False)
@@ -236,6 +315,26 @@ def _write_run(
     _equity(trades, float(context.settings["sizing"]["initial_cash"])).to_csv(
         directory / "equity.csv", index=False
     )
+    artifacts: dict[str, str] = {}
+    if result is not None:
+        signals = getattr(result, "signals", None)
+        if signals:
+            for symbol, frame in signals.items():
+                name = f"signals_{symbol}.csv"
+                _artifact_frame(frame).to_csv(directory / name, index=False)
+                artifacts[f"signals_{symbol}"] = name
+        for attribute, filename in (
+            ("stops", "stops.csv"),
+            ("orders", "orders.csv"),
+            ("portfolio", "portfolio.csv"),
+            ("positions", "positions.csv"),
+        ):
+            frame = getattr(result, attribute, None)
+            if frame is not None:
+                _artifact_frame(frame).to_csv(directory / filename, index=False)
+                artifacts[attribute] = filename
+    if artifacts:
+        payload["artifacts"] = artifacts
     (directory / "run.json").write_text(
         json.dumps(_json_safe(payload), indent=2, ensure_ascii=False),
         encoding="utf-8",
@@ -250,6 +349,7 @@ def _write_run(
                     "created_at": payload["created_at"],
                     "mode": payload["mode"],
                     "symbol": payload["symbol"],
+                    "symbols": payload["symbols"],
                     "timeframe": payload["timeframe"],
                     "strategy": payload["strategy"],
                     "trades": payload["summary"]["trades"],
@@ -272,38 +372,52 @@ def _write_run(
 
 def run_backtest_job(
     *,
-    symbol: str,
+    symbols: Any,
     timeframe: str,
     strategy: str,
     params: dict[str, Any] | None = None,
     start: Any = None,
     end: Any = None,
+    notional: float | None = None,
     root: Path = PROJECT_ROOT,
     context: ResearchContext | None = None,
 ) -> tuple[str, dict[str, Any]]:
     context = context or ResearchContext.load(root)
     configure_output(quiet=True)
     reset_registry()
-    spec, model, bars = _spec(context, strategy, symbol, timeframe, params, start=start, end=end)
+    symbol_list = _symbols(symbols)
+    spec, models, panel, sizing_config = _spec(
+        context,
+        strategy,
+        symbol_list,
+        timeframe,
+        params,
+        start=start,
+        end=end,
+        notional=notional,
+    )
     result = run_backtest(
-        bars.pybroker_frame(),
+        panel.pybroker_frame(),
         spec,
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         settings=context.settings,
-        costs=model,
+        costs=models,
         params=params,
-        start=bars.start,
-        end=bars.end,
+        start=panel.start,
+        end=panel.end,
     )
     trades = build_trades(
         result,
-        bars.frame,
+        panel.frame,
         run_id="pending",
         fold_id="full",
-        symbol=symbol,
-        costs=model,
-        multiplier=float(context.instruments.get(symbol, {}).get("multiplier", 1.0)),
+        symbols=symbol_list,
+        costs=models,
+        multipliers={
+            symbol: float(context.instruments.get(symbol, {}).get("multiplier", 1.0))
+            for symbol in symbol_list
+        },
     )
     run_id = _new_run_id()
     if not trades.empty:
@@ -312,13 +426,15 @@ def run_backtest_job(
     payload = _run_payload(
         run_id=run_id,
         mode="backtest",
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         strategy=strategy,
         params=spec.public_params(spec.internal_params(params)),
-        bars=bars,
-        model=model,
+        panel=panel,
+        models=models,
         settings=context.settings,
+        notional=float(notional if notional is not None else sizing_config.value),
+        sizing=sizing_config.to_dict(),
         trades=trades,
         summary=summary,
         validation={
@@ -333,34 +449,39 @@ def run_backtest_job(
             }
         },
         pybroker_metrics=_metrics_payload(result),
+        bootstrap=_bootstrap_payload(result),
     )
-    _write_run(context, payload, trades)
+    _write_run(context, payload, trades, result)
     return run_id, payload
 
 
 def _train_and_fold_trades(
     *,
     context: ResearchContext,
-    bars: BarSet,
+    panel: BarPanel,
     spec: StrategySpec,
-    model: CostModel,
+    models: dict[str, CostModel],
     best_params: dict[str, Any],
     split: dict[str, Any],
-    symbol: str,
+    symbols: tuple[str, ...],
     timeframe: str,
     run_id: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any], list[dict[str, Any]]]:
-    frame = bars.frame
+    frame = panel.frame
     initial_cash = float(context.settings["sizing"]["initial_cash"])
+    multipliers = {
+        symbol: float(context.instruments.get(symbol, {}).get("multiplier", 1.0))
+        for symbol in symbols
+    }
 
     train_slice = frame[frame["date"] <= split["train_end"]].reset_index(drop=True)
     train_result = run_backtest(
         train_slice,
         spec,
-        symbol=symbol,
+        symbols=symbols,
         timeframe=timeframe,
         settings=context.settings,
-        costs=model,
+        costs=models,
         params=best_params,
         start=train_slice["date"].iloc[0],
         end=split["train_end"],
@@ -370,8 +491,9 @@ def _train_and_fold_trades(
         train_slice,
         run_id=run_id,
         fold_id="train",
-        symbol=symbol,
-        costs=model,
+        symbols=symbols,
+        costs=models,
+        multipliers=multipliers,
     )
     train_summary = summary_metrics(train_trades, initial_cash)
 
@@ -385,10 +507,10 @@ def _train_and_fold_trades(
         result = run_backtest(
             fold_slice,
             spec,
-            symbol=symbol,
+            symbols=symbols,
             timeframe=timeframe,
             settings=context.settings,
-            costs=model,
+            costs=models,
             params=best_params,
             start=fold_slice["date"].iloc[0],
             end=fold["end"],
@@ -400,8 +522,9 @@ def _train_and_fold_trades(
             fold_slice,
             run_id=run_id,
             fold_id=fold["fold_id"],
-            symbol=symbol,
-            costs=model,
+            symbols=symbols,
+            costs=models,
+            multipliers=multipliers,
         )
         parts.append(fold_trades)
         fold_summary = summary_metrics(fold_trades, initial_cash)
@@ -427,7 +550,7 @@ def _train_and_fold_trades(
 
 def run_optimize_job(
     *,
-    symbol: str,
+    symbols: Any,
     timeframe: str,
     strategy: str,
     params: dict[str, Any] | None = None,
@@ -436,37 +559,65 @@ def run_optimize_job(
     trials: int | None = None,
     sampler: str | None = None,
     max_tolerable_loss: float | None = None,
+    train_fraction: float | None = None,
+    test_folds: int | None = None,
+    score: str | None = None,
+    opt_windows: int | None = None,
+    notional: float | None = None,
+    on_trial: Callable[[int, int], None] | None = None,
     root: Path = PROJECT_ROOT,
     context: ResearchContext | None = None,
 ) -> tuple[str, dict[str, Any]]:
     context = context or ResearchContext.load(root)
     configure_output(quiet=True)
     reset_registry()
-    spec, model, bars = _spec(context, strategy, symbol, timeframe, params, start=start, end=end)
+    symbol_list = _symbols(symbols)
+    spec, models, panel, sizing_config = _spec(
+        context,
+        strategy,
+        symbol_list,
+        timeframe,
+        params,
+        start=start,
+        end=end,
+        notional=notional,
+    )
+    training_fraction = float(
+        train_fraction
+        if train_fraction is not None
+        else context.settings["validation"]["training_fraction"]
+    )
+    fold_count = int(
+        test_folds if test_folds is not None else context.settings["validation"]["test_folds"]
+    )
     outcome: OptimizationOutcome = run_optimize(
-        bars.pybroker_frame(),
+        panel.pybroker_frame(),
         spec,
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         settings=context.settings,
-        costs=model,
+        costs=models,
         trials=trials,
         sampler=sampler,
+        train_fraction=training_fraction,
+        score=score,
+        windows=opt_windows,
+        on_trial=on_trial,
     )
     split = split_test_folds(
-        bars.frame["date"],
-        training_fraction=float(context.settings["validation"]["training_fraction"]),
-        test_folds=int(context.settings["validation"]["test_folds"]),
+        panel.frame,
+        training_fraction=training_fraction,
+        test_folds=fold_count,
     )
     run_id = _new_run_id()
     all_trades, test_trades, train_summary, fold_metrics = _train_and_fold_trades(
         context=context,
-        bars=bars,
+        panel=panel,
         spec=spec,
-        model=model,
+        models=models,
         best_params=outcome.best_params,
         split=split,
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         run_id=run_id,
     )
@@ -479,9 +630,9 @@ def run_optimize_job(
     )
     validation = validate_trades(
         test_trades,
-        bars.frame,
+        panel.frame,
         split=split,
-        model=model,
+        model=models[symbol_list[0]],
         settings=context.settings,
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
@@ -490,13 +641,15 @@ def run_optimize_job(
     payload = _run_payload(
         run_id=run_id,
         mode="optimize",
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         strategy=strategy,
         params=outcome.best_params,
-        bars=bars,
-        model=model,
+        panel=panel,
+        models=models,
         settings=context.settings,
+        notional=float(notional if notional is not None else sizing_config.value),
+        sizing=sizing_config.to_dict(),
         trades=all_trades,
         summary=summary,
         validation=validation,
@@ -506,23 +659,28 @@ def run_optimize_job(
             "best_params": outcome.best_params,
             "best_internal_params": outcome.internal_params,
             "best_score": outcome.best_score,
-            "train_fraction": float(context.settings["validation"]["training_fraction"]),
+            "train_fraction": training_fraction,
+            "test_folds": fold_count,
+            "score": str(score or context.settings["optimize"].get("score", "return_drawdown")),
+            "windows": int(opt_windows or context.settings["optimize"].get("windows", 1)),
+            "window_results": _window_payload(outcome.result, spec),
             "note": (
-                "Parameters are optimized on the first 25% and scored on "
-                "three sequential test folds."
+                f"Parameters are optimized on the first {training_fraction:.0%} "
+                f"and scored on {fold_count} sequential test folds."
             ),
         },
         train_summary=train_summary,
         pybroker_metrics=_metrics_payload(outcome.result.result),
         fold_metrics=fold_metrics,
+        bootstrap=_bootstrap_payload(outcome.result.result),
     )
-    _write_run(context, payload, all_trades)
+    _write_run(context, payload, all_trades, outcome.result.result)
     return run_id, payload
 
 
 def run_walkforward_job(
     *,
-    symbol: str,
+    symbols: Any,
     timeframe: str,
     strategy: str,
     params: dict[str, Any] | None = None,
@@ -530,46 +688,101 @@ def run_walkforward_job(
     end: Any = None,
     windows: int | None = None,
     train_fraction: float | None = None,
+    notional: float | None = None,
     root: Path = PROJECT_ROOT,
     context: ResearchContext | None = None,
 ) -> tuple[str, dict[str, Any]]:
     context = context or ResearchContext.load(root)
     configure_output(quiet=True)
     reset_registry()
-    spec, model, bars = _spec(context, strategy, symbol, timeframe, params, start=start, end=end)
+    symbol_list = _symbols(symbols)
+    spec, models, panel, sizing_config = _spec(
+        context,
+        strategy,
+        symbol_list,
+        timeframe,
+        params,
+        start=start,
+        end=end,
+        notional=notional,
+    )
+    window_count = int(windows or context.settings["walkforward"]["windows"])
+    window_train = float(
+        train_fraction
+        if train_fraction is not None
+        else context.settings["walkforward"]["train_fraction"]
+    )
     result = run_walkforward(
-        bars.pybroker_frame(),
+        panel.pybroker_frame(),
         spec,
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         settings=context.settings,
-        costs=model,
+        costs=models,
         params=params,
-        windows=windows,
-        train_fraction=train_fraction,
+        windows=window_count,
+        train_fraction=window_train,
     )
     trades = build_trades(
         result,
-        bars.frame,
+        panel.frame,
         run_id="pending",
         fold_id="walkforward",
-        symbol=symbol,
-        costs=model,
+        symbols=symbol_list,
+        costs=models,
+        multipliers={
+            symbol: float(context.instruments.get(symbol, {}).get("multiplier", 1.0))
+            for symbol in symbol_list
+        },
     )
     run_id = _new_run_id()
     if not trades.empty:
         trades["run_id"] = run_id
     summary = summary_metrics(trades, float(context.settings["sizing"]["initial_cash"]))
+    initial_cash = float(context.settings["sizing"]["initial_cash"])
+    window_rows = []
+    for window in walkforward_windows(
+        panel.frame,
+        windows=window_count,
+        training_fraction=window_train,
+    ):
+        subset = trades[
+            (pd.to_datetime(trades["fill_time"]) >= window["start"])
+            & (pd.to_datetime(trades["fill_time"]) <= window["end"])
+        ].copy()
+        stats = summary_metrics(subset, initial_cash)
+        window_rows.append(
+            {
+                "window_id": window["window_id"],
+                "train_start": (
+                    window["train_start"].isoformat() if window["train_start"] is not None else None
+                ),
+                "train_end": (
+                    window["train_end"].isoformat() if window["train_end"] is not None else None
+                ),
+                "start": window["start"].isoformat(),
+                "end": window["end"].isoformat(),
+                "bars": window["bars"],
+                "trades": stats["trades"],
+                "net_pnl": stats["net_pnl"],
+                "profit_factor": stats["profit_factor"],
+                "win_rate": stats["win_rate"],
+                "max_drawdown": stats["max_drawdown"],
+                "positive": stats["trades"] > 0 and stats["net_pnl"] > 0,
+            }
+        )
     payload = _run_payload(
         run_id=run_id,
         mode="walkforward",
-        symbol=symbol,
+        symbols=symbol_list,
         timeframe=timeframe,
         strategy=strategy,
         params=spec.public_params(spec.internal_params(params)),
-        bars=bars,
-        model=model,
+        panel=panel,
+        models=models,
         settings=context.settings,
+        notional=float(notional if notional is not None else sizing_config.value),
+        sizing=sizing_config.to_dict(),
         trades=trades,
         summary=summary,
         validation={
@@ -584,14 +797,15 @@ def run_walkforward_job(
             }
         },
         optimization={
-            "windows": int(windows or context.settings["walkforward"]["windows"]),
-            "train_fraction": float(
-                train_fraction
-                if train_fraction is not None
-                else context.settings["walkforward"]["train_fraction"]
-            ),
+            "windows": window_count,
+            "train_fraction": window_train,
         },
         pybroker_metrics=_metrics_payload(result),
+        bootstrap=_bootstrap_payload(result),
     )
-    _write_run(context, payload, trades)
+    payload["walkforward"] = {
+        "windows": window_rows,
+        "attribution": "Window metrics use entry fill time.",
+    }
+    _write_run(context, payload, trades, result)
     return run_id, payload

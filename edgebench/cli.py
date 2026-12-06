@@ -49,16 +49,24 @@ def _display_status(payload: dict[str, Any]) -> str:
     return display_status(status)
 
 
+def _console_label(value: Any) -> str:
+    return str(value).replace("·", "/")
+
+
 def _print_summary(payload: dict[str, Any]) -> None:
     summary = payload.get("summary", {})
     verdict = (payload.get("validation") or {}).get("verdict", {})
-    print(f"name:      {payload.get('label', payload['run_id'])}")
+    print(f"name:      {_console_label(payload.get('label', payload['run_id']))}")
     print(f"run:       {payload['run_id']}")
     print(f"mode:      {payload['mode']}")
     print(f"symbol:    {payload['symbol']} {payload['timeframe']}")
     print(f"strategy:  {payload['strategy']} {payload.get('params', {})}")
     print(f"trades:    {summary.get('trades')}")
+    print(f"gross:     {summary.get('gross_pnl')}")
+    print(f"costs:     {summary.get('costs')}")
     print(f"net:       {summary.get('net_pnl')}")
+    print(f"profit_fct:{summary.get('profit_factor')}")
+    print(f"win_rate:  {summary.get('win_rate')}")
     print(f"expectancy:{summary.get('expectancy')}")
     print(f"drawdown:  {summary.get('max_drawdown')} ({summary.get('max_drawdown_pct')}%)")
     if verdict:
@@ -69,22 +77,101 @@ def _print_summary(payload: dict[str, Any]) -> None:
 
 
 def _add_run_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--symbol", required=True)
+    parser.add_argument("--symbol", action="append", required=True, help="repeat for multi-symbol")
     parser.add_argument("--timeframe", required=True)
-    parser.add_argument("--strategy", required=True, choices=["ema_cross", "rsi_reversion"])
+    parser.add_argument(
+        "--strategy",
+        required=True,
+        choices=["ema_cross", "ema_cross_ls", "rsi_reversion"],
+    )
     parser.add_argument("--param", action="append", default=[], help="name=value, repeatable")
+    parser.add_argument("--notional", type=float, help="legacy fixed-value sizing")
+    parser.add_argument("--size-mode", choices=["target_percent", "value", "amount"])
+    parser.add_argument("--size-percent", type=float)
+    parser.add_argument("--size-value", type=float)
+    parser.add_argument("--size-amount", type=float)
+    parser.add_argument("--position-mode", choices=["default", "long_only", "short_only"])
+    parser.add_argument("--max-long", type=int)
+    parser.add_argument("--max-short", type=int)
+    parser.add_argument("--leverage", type=float)
+    parser.add_argument("--interest-rate", type=float)
+    parser.add_argument("--rotation", action="store_true", default=None)
+    parser.add_argument("--no-rotation", action="store_false", dest="rotation")
+    parser.add_argument("--worst-rank-held", type=int)
+    parser.add_argument("--stop-loss", type=float)
+    parser.add_argument("--take-profit", type=float)
+    parser.add_argument("--trailing-stop", type=float)
+    parser.add_argument("--hold-bars", type=int)
+    parser.add_argument("--entry-order", choices=["market", "limit"])
+    parser.add_argument("--exit-order", choices=["market", "limit"])
+    parser.add_argument("--limit-offset-bps", type=float)
+    parser.add_argument("--timeout-bars", type=int)
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT)
+
+
+def _apply_overrides(context: ResearchContext, args: argparse.Namespace) -> None:
+    sizing = context.settings.setdefault("sizing", {})
+    if args.notional is not None:
+        sizing.update({"mode": "value", "value": args.notional})
+    if args.size_mode:
+        sizing["mode"] = args.size_mode
+    if args.size_percent is not None:
+        sizing["target_percent"] = args.size_percent
+    if args.size_value is not None:
+        sizing["value"] = args.size_value
+    if args.size_amount is not None:
+        sizing["amount"] = args.size_amount
+    execution = context.settings.setdefault("execution", {})
+    if args.position_mode:
+        execution["position_mode"] = args.position_mode
+    if args.max_long is not None:
+        execution["max_long_positions"] = args.max_long
+    if args.max_short is not None:
+        execution["max_short_positions"] = args.max_short
+    if args.leverage is not None:
+        execution["leverage"] = args.leverage
+    if args.interest_rate is not None:
+        execution["interest_rate"] = args.interest_rate
+    if args.rotation is not None:
+        execution["rotation"] = args.rotation
+    if args.worst_rank_held is not None:
+        execution["worst_rank_held"] = args.worst_rank_held
+    risk = execution.setdefault("risk", {})
+    if args.stop_loss is not None:
+        risk["stop_loss_pct"] = args.stop_loss
+    if args.take_profit is not None:
+        risk["take_profit_pct"] = args.take_profit
+    if args.trailing_stop is not None:
+        risk["trailing_stop_pct"] = args.trailing_stop
+    if args.hold_bars is not None:
+        risk["hold_bars"] = args.hold_bars
+    orders = execution.setdefault("orders", {})
+    if args.entry_order:
+        orders["entry_type"] = args.entry_order
+    if args.exit_order:
+        orders["exit_type"] = args.exit_order
+    if args.limit_offset_bps is not None:
+        orders["limit_offset_bps"] = args.limit_offset_bps
+    if args.timeout_bars is not None:
+        orders["timeout_bars"] = args.timeout_bars
+    optimize = context.settings.setdefault("optimize", {})
+    if getattr(args, "score", None):
+        optimize["score"] = args.score
+    if getattr(args, "opt_windows", None) is not None:
+        optimize["windows"] = args.opt_windows
 
 
 def _cmd_backtest(args: argparse.Namespace) -> int:
     context = ResearchContext.load(args.root)
+    _apply_overrides(context, args)
     run_id, payload = run_backtest_job(
-        symbol=args.symbol,
+        symbols=args.symbol,
         timeframe=args.timeframe,
         strategy=args.strategy,
         params=_params(args.param),
         start=args.start,
         end=args.end,
+        notional=args.notional,
         root=args.root,
         context=context,
     )
@@ -94,8 +181,9 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
 
 def _cmd_optimize(args: argparse.Namespace) -> int:
     context = ResearchContext.load(args.root)
+    _apply_overrides(context, args)
     run_id, payload = run_optimize_job(
-        symbol=args.symbol,
+        symbols=args.symbol,
         timeframe=args.timeframe,
         strategy=args.strategy,
         params=_params(args.param),
@@ -104,6 +192,11 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
         trials=args.trials,
         sampler=args.sampler,
         max_tolerable_loss=args.max_loss,
+        train_fraction=args.train_fraction,
+        test_folds=args.folds,
+        score=args.score,
+        opt_windows=args.opt_windows,
+        notional=args.notional,
         root=args.root,
         context=context,
     )
@@ -113,8 +206,9 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
 
 def _cmd_walkforward(args: argparse.Namespace) -> int:
     context = ResearchContext.load(args.root)
+    _apply_overrides(context, args)
     run_id, payload = run_walkforward_job(
-        symbol=args.symbol,
+        symbols=args.symbol,
         timeframe=args.timeframe,
         strategy=args.strategy,
         params=_params(args.param),
@@ -122,6 +216,7 @@ def _cmd_walkforward(args: argparse.Namespace) -> int:
         end=args.end,
         windows=args.windows,
         train_fraction=args.train_fraction,
+        notional=args.notional,
         root=args.root,
         context=context,
     )
@@ -138,9 +233,12 @@ def _cmd_list(args: argparse.Namespace) -> int:
         json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
     for row in rows[-args.limit :]:
-        label = row.get("label") or (
-            f"{row.get('symbol', '')} {row.get('timeframe', '')} / "
-            f"{str(row.get('mode', '')).title()} / {row.get('run_id', '')}"
+        label = _console_label(
+            row.get("label")
+            or (
+                f"{row.get('symbol', '')} {row.get('timeframe', '')} / "
+                f"{str(row.get('mode', '')).title()} / {row.get('run_id', '')}"
+            )
         )
         print(
             f"{label}  {row.get('created_at', '')}  "
@@ -230,6 +328,20 @@ def build_parser() -> argparse.ArgumentParser:
     optimize.add_argument("--trials", type=int)
     optimize.add_argument("--sampler", choices=["tpe", "grid", "random"])
     optimize.add_argument("--max-loss", type=float)
+    optimize.add_argument("--train-fraction", type=float)
+    optimize.add_argument("--folds", type=int)
+    optimize.add_argument(
+        "--score",
+        choices=[
+            "return_drawdown",
+            "profit_factor",
+            "sharpe",
+            "sortino",
+            "expectancy",
+            "total_return",
+        ],
+    )
+    optimize.add_argument("--opt-windows", type=int)
     optimize.set_defaults(func=_cmd_optimize)
 
     walkforward = sub.add_parser("walkforward", help="Run native PyBroker walkforward")

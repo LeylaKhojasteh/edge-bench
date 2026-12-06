@@ -9,7 +9,7 @@ from edgebench.research import ResearchContext, run_backtest_job
 
 def test_backtest_writes_canonical_run(context: ResearchContext, temp_output: Path):
     run_id, payload = run_backtest_job(
-        symbol="BTCUSDT",
+        symbols=["BTCUSDT"],
         timeframe="1h",
         strategy="ema_cross",
         params={"fast": 9, "slow": 20},
@@ -47,7 +47,7 @@ def test_backtest_writes_canonical_run(context: ResearchContext, temp_output: Pa
 
 def test_backtest_honours_date_range(context: ResearchContext, temp_output: Path):
     run_id, payload = run_backtest_job(
-        symbol="BTCUSDT",
+        symbols=["BTCUSDT"],
         timeframe="1h",
         strategy="ema_cross",
         params={"fast": 9, "slow": 20},

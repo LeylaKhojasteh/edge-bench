@@ -20,6 +20,27 @@
     ],
     "fixed": {}
   },
+  "ema_cross_ls": {
+    "display_name": "EMA cross long/short",
+    "description": "Long on a fast/slow EMA cross up and short on a cross down.",
+    "params": [
+      {
+        "name": "fast",
+        "default": 9,
+        "low": 2,
+        "high": 50,
+        "step": 1
+      },
+      {
+        "name": "slow",
+        "default": 20,
+        "low": 3,
+        "high": 200,
+        "step": 1
+      }
+    ],
+    "fixed": {}
+  },
   "rsi_reversion": {
     "display_name": "RSI mean reversion",
     "description": "Long while RSI is oversold and exit after it recovers above a threshold.",

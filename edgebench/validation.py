@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from pybroker import Strategy
 
 from edgebench.config import TIMEFRAME_MINUTES
 from edgebench.costs import CostModel
@@ -22,22 +23,42 @@ class ValidationError(RuntimeError):
 
 
 def split_test_folds(
-    dates: Sequence[pd.Timestamp],
+    data: pd.DataFrame,
     *,
     training_fraction: float,
     test_folds: int,
 ) -> dict[str, Any]:
-    unique = pd.DatetimeIndex(pd.to_datetime(dates)).drop_duplicates().sort_values()
-    if len(unique) < 20:
-        raise ValidationError("At least 20 unique bars are required for validation")
+    if data.empty:
+        raise ValidationError("Data is empty")
     if not 0.0 < training_fraction < 1.0:
         raise ValidationError("training_fraction must be between 0 and 1")
     if test_folds < 1:
         raise ValidationError("test_folds must be at least 1")
 
-    train_end_idx = max(int(len(unique) * training_fraction), 1)
-    test_dates = unique[train_end_idx:]
-    if len(test_dates) < test_folds:
+    strategy = Strategy(data, data["date"].min(), data["date"].max())
+    try:
+        window = next(
+            strategy.walkforward_split(
+                data,
+                windows=1,
+                lookahead=1,
+                train_size=training_fraction,
+            )
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+    train_dates = (
+        pd.DatetimeIndex(pd.to_datetime(data.iloc[window.train_data]["date"]))
+        .drop_duplicates()
+        .sort_values()
+    )
+    test_dates = (
+        pd.DatetimeIndex(pd.to_datetime(data.iloc[window.test_data]["date"]))
+        .drop_duplicates()
+        .sort_values()
+    )
+    if len(train_dates) < 1 or len(test_dates) < test_folds:
         raise ValidationError("The selected range is too short for the requested test folds")
 
     chunks = np.array_split(np.arange(len(test_dates)), test_folds)
@@ -55,12 +76,59 @@ def split_test_folds(
             }
         )
     return {
-        "train_start": pd.Timestamp(unique[0]),
-        "train_end": pd.Timestamp(unique[train_end_idx - 1]),
+        "train_start": pd.Timestamp(train_dates[0]),
+        "train_end": pd.Timestamp(train_dates[-1]),
         "test_start": pd.Timestamp(test_dates[0]),
         "test_end": pd.Timestamp(test_dates[-1]),
         "folds": folds,
     }
+
+
+def walkforward_windows(
+    data: pd.DataFrame,
+    *,
+    windows: int,
+    training_fraction: float,
+) -> list[dict[str, Any]]:
+    if data.empty:
+        raise ValidationError("Data is empty")
+    strategy = Strategy(data, data["date"].min(), data["date"].max())
+    rows: list[dict[str, Any]] = []
+    try:
+        splits = strategy.walkforward_split(
+            data,
+            windows=windows,
+            lookahead=1,
+            train_size=training_fraction,
+        )
+        for index, window in enumerate(splits, start=1):
+            if len(window.test_data) == 0:
+                continue
+            train_dates = (
+                pd.DatetimeIndex(pd.to_datetime(data.iloc[window.train_data]["date"]))
+                .drop_duplicates()
+                .sort_values()
+            )
+            test_dates = (
+                pd.DatetimeIndex(pd.to_datetime(data.iloc[window.test_data]["date"]))
+                .drop_duplicates()
+                .sort_values()
+            )
+            if len(test_dates) == 0:
+                continue
+            rows.append(
+                {
+                    "window_id": f"window_{index}",
+                    "train_start": (pd.Timestamp(train_dates[0]) if len(train_dates) else None),
+                    "train_end": (pd.Timestamp(train_dates[-1]) if len(train_dates) else None),
+                    "start": pd.Timestamp(test_dates[0]),
+                    "end": pd.Timestamp(test_dates[-1]),
+                    "bars": int(len(test_dates)),
+                }
+            )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    return rows
 
 
 def _max_gap_hours(bars: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> float | None:

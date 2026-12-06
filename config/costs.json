@@ -4,13 +4,14 @@
     "spread_bps is the full quoted spread; half is applied on each side of a round trip.",
     "commission_bps is charged on each executed notional (entry and exit).",
     "carry_bps_per_day is signed: positive is a cost, negative is a credit.",
-    "A null material input makes the evidence incomplete."
+    "A null material input makes the evidence incomplete.",
+    "Values are optimistic-but-realistic retail assumptions; replace them with the actual broker/exchange schedule before judging a setup."
   ],
   "BTCUSDT": {
     "currency": "USDT",
-    "spread_bps": 2.0,
-    "slippage_bps": 1.0,
-    "commission_bps": 4.0,
+    "spread_bps": 0.2,
+    "slippage_bps": 0.2,
+    "commission_bps": 3.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -21,10 +22,10 @@
   },
   "XAUUSD": {
     "currency": "USD",
-    "spread_bps": 3.0,
-    "slippage_bps": 2.0,
-    "commission_bps": 2.0,
-    "carry_bps_per_day": 0.5,
+    "spread_bps": 0.4,
+    "slippage_bps": 0.3,
+    "commission_bps": 0.1,
+    "carry_bps_per_day": 0.2,
     "material": {
       "spread": true,
       "slippage": true,

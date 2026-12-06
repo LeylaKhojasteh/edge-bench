@@ -1,14 +1,15 @@
 """Thin PyBroker execution layer.
 
-All execution, fills, portfolio accounting, walkforward splits, and Optuna
-searches go through PyBroker. This module only adapts project configuration and
-returns PyBroker result objects.
+Execution, fills, portfolio accounting, walkforward splits, stops, rotation,
+and Optuna searches are all delegated to PyBroker. This module adapts project
+configuration and returns PyBroker result objects.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -16,15 +17,15 @@ import pandas as pd
 import pybroker
 from pybroker import (
     ExecContext,
-    FeeMode,
-    FixedSlippageModel,
     OptimizeResult,
     PositionMode,
+    PriceType,
     Strategy,
     StrategyConfig,
     TestResult,
 )
 from pybroker.scope import StaticScope
+from pybroker.slippage import SlippageContext, SlippageModel
 
 from edgebench.config import pybroker_timeframe
 from edgebench.costs import CostModel
@@ -71,31 +72,208 @@ def reset_registry() -> None:
     scope._indicators.clear()  # noqa: SLF001
 
 
-def make_config(settings: Mapping[str, Any], costs: CostModel) -> StrategyConfig:
+class SymbolSlippageModel(SlippageModel):
+    """Apply each symbol's configured spread/slippage to every fill."""
+
+    def __init__(self, costs: Mapping[str, CostModel]) -> None:
+        self._costs = costs
+
+    def apply_slippage(self, ctx: SlippageContext) -> tuple[Decimal, Decimal]:
+        model = self._costs[ctx.symbol]
+        bps = Decimal(str(model.price_impact_bps_per_side)) / Decimal("10000")
+        multiplier = Decimal("1") + bps if ctx.side == "buy" else Decimal("1") - bps
+        return ctx.shares, ctx.fill_price * multiplier
+
+
+def _fee_fn(costs: Mapping[str, CostModel]):
+    def fee(info: Any) -> Decimal:
+        model = costs[info.symbol]
+        return info.shares * info.fill_price * Decimal(str(model.commission_fraction))
+
+    return fee
+
+
+def _apply_execution(strategy: Strategy, settings: Mapping[str, Any]) -> None:
+    execution = settings.get("execution", {})
+    max_long = execution.get("max_long_positions")
+    max_short = execution.get("max_short_positions")
+    if max_long is not None:
+        strategy.set_max_long_positions(int(max_long))
+    if max_short is not None:
+        strategy.set_max_short_positions(int(max_short))
+    if bool(execution.get("rotation", False)):
+        if max_long is None and max_short is None:
+            raise EngineError(
+                "Rotation requires max_long_positions or max_short_positions to be set."
+            )
+        strategy.enable_rotation(worst_rank_held=int(execution.get("worst_rank_held", 1)))
+
+
+def make_config(settings: Mapping[str, Any], costs: Mapping[str, CostModel]) -> StrategyConfig:
     sizing = settings["sizing"]
-    if float(sizing["initial_cash"]) < float(sizing["notional"]):
-        raise EngineError("initial_cash must be at least one position notional")
+    if float(sizing["initial_cash"]) <= 0:
+        raise EngineError("initial_cash must be positive")
+    execution = settings.get("execution", {})
+    mode_name = str(execution.get("position_mode", "default"))
+    try:
+        position_mode = PositionMode(mode_name)
+    except ValueError as exc:
+        raise EngineError(f"Unknown position_mode: {mode_name!r}") from exc
+    capture = execution.get("capture", {})
     return StrategyConfig(
         initial_cash=float(sizing["initial_cash"]),
-        fee_mode=FeeMode.ORDER_PERCENT,
-        fee_amount=costs.fee_percent,
+        fee_mode=_fee_fn(costs),
+        fee_amount=0.0,
         enable_fractional_shares=True,
         round_fill_price=True,
-        position_mode=PositionMode.LONG_ONLY,
+        position_mode=position_mode,
         exit_on_last_bar=True,
+        exit_sell_fill_price=PriceType.OPEN,
+        exit_cover_fill_price=PriceType.OPEN,
+        leverage=float(execution.get("leverage", 1.0)),
+        interest_rate=float(execution.get("interest_rate", 0.0)),
+        return_signals=bool(capture.get("signals", False)),
+        return_stops=bool(capture.get("stops", False)),
+        record_portfolio_bars=bool(capture.get("portfolio_bars", False)),
+        record_position_bars=bool(capture.get("position_bars", False)),
         bootstrap_samples=int(settings.get("bootstrap_samples", 1000)),
         bars_per_year=None,
     )
+
+
+def _close_price(ctx: ExecContext) -> float:
+    return float(np.asarray(ctx.close).reshape(-1)[-1])
+
+
+def _set_limit_order(
+    ctx: ExecContext,
+    side: str,
+    *,
+    is_exit: bool,
+    orders: Mapping[str, Any],
+) -> None:
+    order_type = str(orders.get("exit_type" if is_exit else "entry_type", "market"))
+    if order_type != "limit":
+        return
+    offset = float(orders.get("limit_offset_bps", 0.0)) / 10_000.0
+    price = _close_price(ctx)
+    timeout = orders.get("timeout_bars")
+    if side == "buy":
+        if ctx.buy_limit_price is None:
+            ctx.buy_limit_price = price * (1.0 - offset)
+        if timeout is not None and ctx.buy_timeout_bars is None:
+            ctx.buy_timeout_bars = int(timeout)
+    else:
+        if ctx.sell_limit_price is None:
+            ctx.sell_limit_price = price * (1.0 + offset)
+        if timeout is not None and ctx.sell_timeout_bars is None:
+            ctx.sell_timeout_bars = int(timeout)
+
+
+def _set_stops(ctx: ExecContext, risk: Mapping[str, Any]) -> None:
+    stop_loss = risk.get("stop_loss_pct")
+    take_profit = risk.get("take_profit_pct")
+    trailing = risk.get("trailing_stop_pct")
+    hold_bars = risk.get("hold_bars")
+    if stop_loss is not None and ctx.stop_loss_pct is None and ctx.stop_loss is None:
+        ctx.stop_loss_pct = float(stop_loss)
+    if take_profit is not None and ctx.stop_profit_pct is None and ctx.stop_profit is None:
+        ctx.stop_profit_pct = float(take_profit)
+    if trailing is not None and ctx.stop_trailing_pct is None and ctx.stop_trailing is None:
+        ctx.stop_trailing_pct = float(trailing)
+    if hold_bars is not None and ctx.hold_bars is None:
+        ctx.hold_bars = int(hold_bars)
+    if ctx.stop_loss_pct is not None and ctx.stop_loss_exit_price is None:
+        ctx.stop_loss_exit_price = PriceType.OPEN
+    if ctx.stop_profit_pct is not None and ctx.stop_profit_exit_price is None:
+        ctx.stop_profit_exit_price = PriceType.OPEN
+    if ctx.stop_trailing_pct is not None and ctx.stop_trailing_exit_price is None:
+        ctx.stop_trailing_exit_price = PriceType.OPEN
+
+
+def _make_execution(
+    spec: StrategySpec,
+    settings: Mapping[str, Any],
+    *,
+    trade_start: Any = None,
+    trade_end: Any = None,
+):
+    execution = settings.get("execution", {})
+    risk = execution.get("risk", {})
+    orders = execution.get("orders", {})
+    rotation = bool(execution.get("rotation", False))
+
+    def execute(ctx: ExecContext) -> None:
+        current = np.asarray(ctx.date).reshape(-1)[-1]
+        if trade_start is not None and current < pd.Timestamp(trade_start).to_datetime64():
+            return
+        if trade_end is not None and current >= pd.Timestamp(trade_end).to_datetime64():
+            return
+        had_long = ctx.long_pos() is not None
+        had_short = ctx.short_pos() is not None
+        spec.execute(ctx)  # type: ignore[misc]
+        if rotation and spec.score is not None:
+            spec.score(ctx)
+
+        if ctx.buy_shares is not None:
+            is_exit = had_short
+            _set_limit_order(ctx, "buy", is_exit=is_exit, orders=orders)
+            if not is_exit:
+                _set_stops(ctx, risk)
+            if ctx.buy_fill_price is None:
+                ctx.buy_fill_price = PriceType.OPEN
+        if ctx.sell_shares is not None:
+            is_exit = had_long
+            _set_limit_order(ctx, "sell", is_exit=is_exit, orders=orders)
+            if not is_exit:
+                _set_stops(ctx, risk)
+            if ctx.sell_fill_price is None:
+                ctx.sell_fill_price = PriceType.OPEN
+
+    return execute
+
+
+def _score_fn(
+    min_train_trades: int,
+    score_name: str = "return_drawdown",
+    *,
+    on_trial: Callable[[int, int], None] | None = None,
+    total_trials: int = 0,
+):
+    trial_number = 0
+
+    def score(result: TestResult) -> float:
+        nonlocal trial_number
+        trial_number += 1
+        if on_trial is not None:
+            on_trial(trial_number, total_trials)
+        metrics = result.metrics
+        if metrics.trade_count < min_train_trades:
+            return -1e9
+        if score_name == "profit_factor":
+            return float(metrics.profit_factor)
+        if score_name == "sharpe":
+            return float(metrics.sharpe)
+        if score_name == "sortino":
+            return float(metrics.sortino)
+        if score_name == "expectancy":
+            return float(metrics.avg_pnl)
+        if score_name == "total_return":
+            return float(metrics.total_return_pct)
+        drawdown = max(abs(float(metrics.max_drawdown_pct)), 0.1)
+        return float(metrics.total_return_pct) / drawdown
+
+    return score
 
 
 def run_backtest(
     bars: pd.DataFrame,
     spec: StrategySpec,
     *,
-    symbol: str,
+    symbols: Iterable[str],
     timeframe: str,
     settings: Mapping[str, Any],
-    costs: CostModel,
+    costs: Mapping[str, CostModel],
     params: Mapping[str, Any] | None = None,
     start: Any = None,
     end: Any = None,
@@ -103,31 +281,22 @@ def run_backtest(
     trade_end: Any = None,
     calc_bootstrap: bool = True,
 ) -> TestResult:
+    symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
     config = make_config(settings, costs)
     strategy = Strategy(bars, start or bars["date"].iloc[0], end or bars["date"].iloc[-1], config)
-    strategy.set_max_long_positions(1)
-    strategy.set_slippage_model(FixedSlippageModel(bps=costs.price_impact_bps_per_side))
-
-    def gated(ctx: ExecContext) -> None:
-        current = np.asarray(ctx.date).reshape(-1)[-1]
-        if trade_start is not None and current < pd.Timestamp(trade_start).to_datetime64():
-            return
-        if trade_end is not None and current >= pd.Timestamp(trade_end).to_datetime64():
-            return
-        spec.execute(ctx)  # type: ignore[misc]
-
+    _apply_execution(strategy, settings)
+    strategy.set_slippage_model(SymbolSlippageModel(costs))
     strategy.add_execution(
-        gated,
-        symbol,
+        _make_execution(spec, settings, trade_start=trade_start, trade_end=trade_end),
+        symbol_list,
         indicators=spec.indicators,
         hyperparams=spec.hyperparams,
     )
-    internal = spec.internal_params(params)
     return strategy.backtest(
         timeframe=pybroker_timeframe(timeframe),
         calc_bootstrap=calc_bootstrap,
         warmup=spec.warmup,
-        params=internal,
+        params=spec.internal_params(params),
     )
 
 
@@ -135,26 +304,26 @@ def run_walkforward(
     bars: pd.DataFrame,
     spec: StrategySpec,
     *,
-    symbol: str,
+    symbols: Iterable[str],
     timeframe: str,
     settings: Mapping[str, Any],
-    costs: CostModel,
+    costs: Mapping[str, CostModel],
     params: Mapping[str, Any] | None = None,
     windows: int | None = None,
     train_fraction: float | None = None,
     calc_bootstrap: bool = True,
 ) -> TestResult:
+    symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
     config = make_config(settings, costs)
     strategy = Strategy(bars, bars["date"].iloc[0], bars["date"].iloc[-1], config)
-    strategy.set_max_long_positions(1)
-    strategy.set_slippage_model(FixedSlippageModel(bps=costs.price_impact_bps_per_side))
+    _apply_execution(strategy, settings)
+    strategy.set_slippage_model(SymbolSlippageModel(costs))
     strategy.add_execution(
-        spec.execute,  # type: ignore[arg-type]
-        symbol,
+        _make_execution(spec, settings),
+        symbol_list,
         indicators=spec.indicators,
         hyperparams=spec.hyperparams,
     )
-    internal = spec.internal_params(params)
     return strategy.walkforward(
         windows=int(windows or settings["walkforward"]["windows"]),
         train_size=float(
@@ -165,51 +334,50 @@ def run_walkforward(
         timeframe=pybroker_timeframe(timeframe),
         calc_bootstrap=calc_bootstrap,
         warmup=spec.warmup,
-        params=internal,
+        params=spec.internal_params(params),
     )
-
-
-def _score_fn(min_train_trades: int):
-    def score(result: TestResult) -> float:
-        metrics = result.metrics
-        if metrics.trade_count < min_train_trades:
-            return -1e9
-        drawdown = max(abs(float(metrics.max_drawdown_pct)), 0.1)
-        return float(metrics.total_return_pct) / drawdown
-
-    return score
 
 
 def run_optimize(
     bars: pd.DataFrame,
     spec: StrategySpec,
     *,
-    symbol: str,
+    symbols: Iterable[str],
     timeframe: str,
     settings: Mapping[str, Any],
-    costs: CostModel,
+    costs: Mapping[str, CostModel],
     trials: int | None = None,
     sampler: str | None = None,
     train_fraction: float | None = None,
+    score: str | None = None,
+    windows: int | None = None,
+    on_trial: Callable[[int, int], None] | None = None,
 ) -> OptimizationOutcome:
+    symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
     config = make_config(settings, costs)
     strategy = Strategy(bars, bars["date"].iloc[0], bars["date"].iloc[-1], config)
-    strategy.set_max_long_positions(1)
-    strategy.set_slippage_model(FixedSlippageModel(bps=costs.price_impact_bps_per_side))
+    _apply_execution(strategy, settings)
+    strategy.set_slippage_model(SymbolSlippageModel(costs))
     strategy.add_execution(
-        spec.execute,  # type: ignore[arg-type]
-        symbol,
+        _make_execution(spec, settings),
+        symbol_list,
         indicators=spec.indicators,
         hyperparams=spec.hyperparams,
     )
     optimize_settings = settings["optimize"]
+    trial_total = int(trials or optimize_settings["trials"])
     result = strategy.optimize(
-        _score_fn(int(optimize_settings["min_train_trades"])),
+        _score_fn(
+            int(optimize_settings["min_train_trades"]),
+            str(score or optimize_settings.get("score", "return_drawdown")),
+            on_trial=on_trial,
+            total_trials=trial_total,
+        ),
         sampler=str(sampler or optimize_settings["sampler"]),
-        n_trials=int(trials or optimize_settings["trials"]),
+        n_trials=trial_total,
         direction="maximize",
         seed=int(optimize_settings.get("seed", 42)),
-        windows=1,
+        windows=int(windows or optimize_settings.get("windows", 1)),
         train_size=float(
             train_fraction
             if train_fraction is not None

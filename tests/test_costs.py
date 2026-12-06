@@ -9,9 +9,9 @@ from edgebench.costs import CostModel
 def test_btc_cost_model_units():
     model = CostModel.from_mapping(load_costs(), "BTCUSDT")
     assert model.complete
-    assert model.fee_percent == pytest.approx(0.04)
-    assert model.price_impact_bps_per_side == pytest.approx(2.0)
-    assert model.commission_fraction == pytest.approx(0.0004)
+    assert model.fee_percent == pytest.approx(0.03)
+    assert model.price_impact_bps_per_side == pytest.approx(0.3)
+    assert model.commission_fraction == pytest.approx(0.0003)
 
 
 def test_stress_multiplies_only_selected_inputs():

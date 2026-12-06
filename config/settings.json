@@ -4,10 +4,40 @@
     "timezone": "UTC"
   },
   "sizing": {
-    "notional": 10000.0,
-    "initial_cash": 100000.0,
+    "initial_cash": 1000.0,
     "quantity_step": 0.01,
-    "quantity_precision": 2
+    "quantity_precision": 2,
+    "mode": "amount",
+    "amount": 0.01,
+    "target_percent": 0.1,
+    "value": 10000.0
+  },
+  "execution": {
+    "position_mode": "default",
+    "max_long_positions": null,
+    "max_short_positions": null,
+    "leverage": 1.0,
+    "interest_rate": 0.0,
+    "rotation": false,
+    "worst_rank_held": 1,
+    "risk": {
+      "stop_loss_pct": null,
+      "take_profit_pct": null,
+      "trailing_stop_pct": null,
+      "hold_bars": null
+    },
+    "orders": {
+      "entry_type": "market",
+      "exit_type": "market",
+      "limit_offset_bps": 0.0,
+      "timeout_bars": null
+    },
+    "capture": {
+      "signals": true,
+      "stops": true,
+      "portfolio_bars": true,
+      "position_bars": true
+    }
   },
   "validation": {
     "training_fraction": 0.25,
@@ -17,8 +47,8 @@
     "min_active_days": 10,
     "max_single_day_share": 0.5,
     "max_single_trade_profit_share": 0.5,
-    "max_unexplained_gap_hours": 96,
-    "max_tolerable_loss": 2500.0,
+    "max_unexplained_gap_hours": 96.0,
+    "max_tolerable_loss": 100.0,
     "cost_stress": {
       "spread_multiplier": 2.0,
       "slippage_multiplier": 2.0,
@@ -30,14 +60,12 @@
     "sampler": "tpe",
     "trials": 100,
     "min_train_trades": 10,
-    "seed": 42
+    "seed": 42,
+    "score": "return_drawdown",
+    "windows": 1
   },
   "walkforward": {
     "windows": 3,
     "train_fraction": 0.25
-  },
-  "research": {
-    "max_adjustable_params": 2,
-    "default_run_budget": 20
   }
 }

@@ -3,17 +3,66 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from pybroker.data import DataSource
 
-from edgebench.config import PROJECT_ROOT, bars_path, timeframe_slug
+from edgebench.config import (
+    PROJECT_ROOT,
+    PYBROKER_TIMEFRAMES,
+    bars_path,
+    timeframe_slug,
+)
+
+PROJECT_BY_PYBROKER = {value: key for key, value in PYBROKER_TIMEFRAMES.items()}
+PROJECT_BY_FORMATTED = {
+    "1min": "1m",
+    "5min": "5m",
+    "15min": "15m",
+    "30min": "30m",
+    "1hour": "1h",
+    "4hour": "4h",
+    "1day": "1d",
+    "1week": "1w",
+    "30day": "1M",
+}
 
 
 class DataError(RuntimeError):
     """Raised when a local bar dataset cannot be used."""
+
+
+class ParquetDataSource(DataSource):
+    """PyBroker DataSource backed by the local Parquet bar store."""
+
+    def __init__(self, root: Path = PROJECT_ROOT) -> None:
+        super().__init__()
+        self.root = Path(root)
+
+    def _fetch_data(self, symbols, start_date, end_date, timeframe, adjust):
+        project_timeframe = PROJECT_BY_FORMATTED.get(
+            str(timeframe),
+            PROJECT_BY_PYBROKER.get(str(timeframe), str(timeframe)),
+        )
+        frames = []
+        for symbol in sorted(symbols):
+            path = bars_path(symbol, project_timeframe, self.root)
+            if not path.exists():
+                raise DataError(f"Missing bar dataset: {path}")
+            frame = pd.read_parquet(path).copy()
+            frame["date"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_localize(None)
+            frame["symbol"] = symbol
+            mask = (frame["date"] >= pd.Timestamp(start_date)) & (
+                frame["date"] <= pd.Timestamp(end_date)
+            )
+            frames.append(frame.loc[mask])
+        if not frames:
+            return pd.DataFrame()
+        return pd.concat(frames, ignore_index=True)
 
 
 @dataclass(frozen=True)
@@ -39,6 +88,32 @@ class BarSet:
         if "volume" in frame.columns:
             columns.append("volume")
         return frame[columns].reset_index(drop=True)
+
+
+@dataclass(frozen=True)
+class BarPanel:
+    symbols: tuple[str, ...]
+    timeframe: str
+    frame: pd.DataFrame
+    parts: dict[str, BarSet]
+
+    @property
+    def start(self) -> pd.Timestamp:
+        return self.frame["date"].min()
+
+    @property
+    def end(self) -> pd.Timestamp:
+        return self.frame["date"].max()
+
+    @property
+    def data_hashes(self) -> dict[str, str]:
+        return {symbol: part.sha256 for symbol, part in self.parts.items()}
+
+    def pybroker_frame(self) -> pd.DataFrame:
+        columns = ["symbol", "date", "open", "high", "low", "close"]
+        if "volume" in self.frame.columns:
+            columns.append("volume")
+        return self.frame[columns].reset_index(drop=True)
 
 
 def _normalise_bound(value: Any) -> pd.Timestamp | None:
@@ -70,24 +145,27 @@ def load_bars(
     if not path.exists():
         raise DataError(f"Missing bar dataset: {path}")
 
-    frame = pd.read_parquet(path)
     required = {"timestamp", "open", "high", "low", "close"}
-    missing = required.difference(frame.columns)
-    if missing:
-        raise DataError(f"{path.name} is missing columns: {sorted(missing)}")
-
-    frame = frame.copy()
-    frame["date"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_localize(None)
+    source = ParquetDataSource(root)
+    start_stamp = _normalise_bound(start) or pd.Timestamp("1900-01-01")
+    end_stamp = _normalise_bound(end) or pd.Timestamp("2100-01-01")
+    frame = source.query(
+        symbol,
+        start_stamp,
+        end_stamp,
+        timeframe=PYBROKER_TIMEFRAMES[timeframe],
+    )
+    if frame.empty:
+        raise DataError(f"No bars for {symbol} {timeframe} in the requested range")
     if "volume" not in frame.columns:
         frame["volume"] = 0.0
-    frame["symbol"] = symbol
-
-    start_stamp = _normalise_bound(start)
-    end_stamp = _normalise_bound(end)
-    if start_stamp is not None:
-        frame = frame[frame["date"] >= start_stamp]
-    if end_stamp is not None:
-        frame = frame[frame["date"] <= end_stamp]
+    missing = required.difference(
+        {"timestamp", "open", "high", "low", "close"}
+        if "timestamp" in frame.columns
+        else {"open", "high", "low", "close"}
+    )
+    if missing:
+        raise DataError(f"{path.name} is missing columns: {sorted(missing)}")
     frame = frame.sort_values("date").reset_index(drop=True)
 
     if frame.empty:
@@ -110,6 +188,30 @@ def load_bars(
         frame=frame,
         path=path,
         sha256=file_sha256(path),
+    )
+
+
+def load_panel(
+    symbols: Iterable[str],
+    timeframe: str,
+    *,
+    start: Any = None,
+    end: Any = None,
+    root: Path = PROJECT_ROOT,
+) -> BarPanel:
+    unique = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
+    if not unique:
+        raise DataError("At least one symbol is required")
+    parts = {
+        symbol: load_bars(symbol, timeframe, start=start, end=end, root=root) for symbol in unique
+    }
+    frame = pd.concat([part.frame for part in parts.values()], ignore_index=True)
+    frame = frame.sort_values(["date", "symbol"]).reset_index(drop=True)
+    return BarPanel(
+        symbols=unique,
+        timeframe=timeframe,
+        frame=frame,
+        parts=parts,
     )
 
 

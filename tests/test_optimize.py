@@ -7,7 +7,7 @@ from edgebench.research import ResearchContext, run_optimize_job
 
 def test_optimize_creates_three_test_folds(context: ResearchContext, temp_output: Path):
     run_id, payload = run_optimize_job(
-        symbol="BTCUSDT",
+        symbols=["BTCUSDT"],
         timeframe="1h",
         strategy="ema_cross",
         start="2024-01-01",

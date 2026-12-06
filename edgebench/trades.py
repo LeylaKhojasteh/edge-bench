@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -61,22 +61,29 @@ def _atr(bars: pd.DataFrame, period: int = 14) -> pd.Series:
     return true_range.rolling(period, min_periods=period).mean()
 
 
-def _bar_lookup(bars: pd.DataFrame, column: str) -> dict[pd.Timestamp, float]:
+def _bar_lookup(bars: pd.DataFrame, column: str) -> dict[tuple[str, pd.Timestamp], float]:
     return {
-        pd.Timestamp(date): float(value)
-        for date, value in zip(bars["date"], bars[column], strict=False)
+        (str(symbol), pd.Timestamp(date)): float(value)
+        for symbol, date, value in zip(bars["symbol"], bars["date"], bars[column], strict=False)
     }
 
 
-def _order_times(result: TestResult) -> tuple[dict[pd.Timestamp, Any], dict[pd.Timestamp, Any]]:
-    buys: dict[pd.Timestamp, Any] = {}
-    sells: dict[pd.Timestamp, Any] = {}
+def _order_map(
+    result: TestResult,
+) -> tuple[
+    dict[tuple[str, pd.Timestamp], tuple[Any, float | None]],
+    dict[tuple[str, pd.Timestamp], tuple[Any, float | None]],
+]:
+    buys: dict[tuple[str, pd.Timestamp], tuple[Any, float | None]] = {}
+    sells: dict[tuple[str, pd.Timestamp], tuple[Any, float | None]] = {}
     for row in result.orders.itertuples(index=False):
-        date = pd.Timestamp(row.date)
+        key = (str(row.symbol), pd.Timestamp(row.date))
+        market = float(row.market_price) if row.market_price is not None else None
+        value = (row.created, market)
         if row.type == "buy":
-            buys.setdefault(date, row.created)
+            buys.setdefault(key, value)
         elif row.type == "sell":
-            sells.setdefault(date, row.created)
+            sells.setdefault(key, value)
     return buys, sells
 
 
@@ -86,28 +93,55 @@ def build_trades(
     *,
     run_id: str,
     fold_id: str,
-    symbol: str,
-    costs: CostModel,
-    multiplier: float = 1.0,
+    symbols: Sequence[str],
+    costs: Mapping[str, CostModel],
+    multipliers: Mapping[str, float] | None = None,
 ) -> pd.DataFrame:
     """Build one row per closed PyBroker trade with explicit cost arithmetic."""
     if result.trades.empty:
         return empty_trades()
 
-    open_by_date = _bar_lookup(bars, "open")
-    atr = _atr(bars)
-    atr_by_date = {pd.Timestamp(date): value for date, value in atr.items()}
-    buy_created, sell_created = _order_times(result)
-    final_date = pd.Timestamp(bars["date"].iloc[-1])
-    total_impact = costs.spread_bps / 2.0 + costs.slippage_bps
-    spread_share = (costs.spread_bps / 2.0) / total_impact if total_impact > 0 else 0.0
+    symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
+    multiplier_map = dict(multipliers or {})
+    open_by_key = _bar_lookup(bars, "open")
+    atr_by_key: dict[tuple[str, pd.Timestamp], float] = {}
+    for symbol in symbol_list:
+        subset = bars[bars["symbol"] == symbol]
+        atr = _atr(subset)
+        for date, value in zip(subset["date"], atr, strict=False):
+            atr_by_key[(symbol, pd.Timestamp(date))] = float(value)
+    final_dates = {
+        symbol: pd.Timestamp(bars.loc[bars["symbol"] == symbol, "date"].max())
+        for symbol in symbol_list
+    }
+    buy_orders, sell_orders = _order_map(result)
 
     rows: list[dict[str, Any]] = []
     for position, trade in enumerate(result.trades.itertuples(), start=1):
+        symbol = str(
+            getattr(trade, "symbol", "") or (symbol_list[0] if len(symbol_list) == 1 else "")
+        )
+        if symbol not in costs:
+            continue
+        cost = costs[symbol]
+        multiplier = float(multiplier_map.get(symbol, 1.0))
         entry_date = pd.Timestamp(trade.entry_date)
         exit_date = pd.Timestamp(trade.exit_date)
-        reference_entry = open_by_date.get(entry_date)
-        reference_exit = open_by_date.get(exit_date)
+        side = str(getattr(trade, "type", "long"))
+        entry_key = (symbol, entry_date)
+        exit_key = (symbol, exit_date)
+        entry_order = (sell_orders if side == "short" else buy_orders).get(entry_key)
+        exit_order = (buy_orders if side == "short" else sell_orders).get(exit_key)
+        reference_entry = (
+            entry_order[1]
+            if entry_order is not None and entry_order[1] is not None
+            else open_by_key.get(entry_key)
+        )
+        reference_exit = (
+            exit_order[1]
+            if exit_order is not None and exit_order[1] is not None
+            else open_by_key.get(exit_key)
+        )
         if reference_entry is None or reference_exit is None:
             continue
 
@@ -116,20 +150,30 @@ def build_trades(
         executed_exit = float(trade.exit)
         entry_notional = shares * multiplier * executed_entry
         exit_notional = shares * multiplier * executed_exit
-        gross_pnl = shares * multiplier * (reference_exit - reference_entry)
-        price_cost = (
-            shares
-            * multiplier
-            * ((executed_entry - reference_entry) + (reference_exit - executed_exit))
-        )
+        if side == "short":
+            gross_pnl = shares * multiplier * (reference_entry - reference_exit)
+            price_cost = (
+                shares
+                * multiplier
+                * ((reference_entry - executed_entry) + (executed_exit - reference_exit))
+            )
+        else:
+            gross_pnl = shares * multiplier * (reference_exit - reference_entry)
+            price_cost = (
+                shares
+                * multiplier
+                * ((executed_entry - reference_entry) + (reference_exit - executed_exit))
+            )
+        total_impact = cost.spread_bps / 2.0 + cost.slippage_bps
+        spread_share = (cost.spread_bps / 2.0) / total_impact if total_impact > 0 else 0.0
         spread_cost = price_cost * spread_share
         slippage_cost = price_cost - spread_cost
-        commission = costs.commission_fraction * (entry_notional + exit_notional)
+        commission = cost.commission_fraction * (entry_notional + exit_notional)
         holding_days = max((exit_date - entry_date).total_seconds() / 86_400.0, 0.0)
-        carry = costs.carry_fraction_per_day * entry_notional * holding_days
+        carry = cost.carry_fraction_per_day * entry_notional * holding_days
         net_pnl = gross_pnl - spread_cost - slippage_cost - commission - carry
 
-        risk = atr_by_date.get(entry_date)
+        risk = atr_by_key.get((symbol, entry_date))
         initial_risk = (
             float(risk) * shares * multiplier if risk is not None and np.isfinite(risk) else np.nan
         )
@@ -137,20 +181,20 @@ def build_trades(
         mfe_bps = float(trade.mfe) / (shares * reference_entry) * 10_000.0
         if trade.stop is not None:
             exit_reason = "stop"
-        elif exit_date == final_date:
+        elif exit_date == final_dates.get(symbol):
             exit_reason = "window_end"
         else:
             exit_reason = "signal"
 
-        entry_signal = pd.Timestamp(buy_created.get(entry_date, entry_date))
-        exit_signal = pd.Timestamp(sell_created.get(exit_date, exit_date))
+        entry_signal = pd.Timestamp(entry_order[0] if entry_order is not None else entry_date)
+        exit_signal = pd.Timestamp(exit_order[0] if exit_order is not None else exit_date)
         rows.append(
             {
                 "run_id": run_id,
                 "fold_id": fold_id,
                 "trade_id": f"{fold_id}-{position:05d}",
                 "instrument": symbol,
-                "side": "long",
+                "side": side,
                 "signal_time": entry_signal,
                 "fill_time": entry_date,
                 "exit_signal_time": exit_signal,
@@ -169,7 +213,7 @@ def build_trades(
                 "carry": carry,
                 "net_pnl": net_pnl,
                 "broker_pnl": float(trade.pnl),
-                "currency": costs.currency,
+                "currency": cost.currency,
                 "exit_reason": exit_reason,
                 "bars_held": int(trade.bars),
                 "mae_bps": mae_bps,
