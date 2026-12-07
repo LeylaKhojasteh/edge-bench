@@ -1,57 +1,60 @@
 # Edge Bench
 
-> **میز کار پژوهش استراتژی؛ ایده را قبل از سرمایه رد کن.**
+> **Research first. Trade later.**
 
-Edge Bench یک آزمایشگاه محلی و مبتنی بر **PyBroker** است که اجرا، هزینه‌ها، جست‌وجوی پارامتر و تصمیم نهایی را در یک جا جمع می‌کند. این ابزار برای «بهترین بک‌تست» ساخته نشده؛ برای این ساخته شده که یک ایده، قبل از رسیدن به پول واقعی، زیر فشار هزینه، زمان و دادهٔ دیده‌نشده مشخص شود.
+Edge Bench is a local research desk for systematic trading ideas. It runs on PyBroker, models trading costs explicitly, tests ideas on time windows they have not seen, and returns a clear verdict before an idea reaches paper trading.
 
-**Python 3.11+** · **PyBroker 2.x** · **Streamlit** · **MIT** · **Local-first**
+![Edge Bench strategy library](assets/strategies.png)
 
----
+*The research desk, shown in English: built-in and plugin strategies in one library.*
 
-## چرا Edge Bench
+## What it does
 
-- **تصمیم، نه فقط نمودار.** هر اجرای Optimize با آزمون زمانی، هزینه‌های استرس‌دار و گاردهای نمونه/پوشش/تمرکز به یک وضعیت مشخص می‌رسد.
-- **هزینه‌ها جدی گرفته می‌شوند.** اسپرد، اسلیپیج، کمیسیون و هزینهٔ نگهداری برای هر نماد جداگانه مدل می‌شوند.
-- **همه‌چیز قابل تکرار است.** هر اجرا شناسه، snapshot تنظیمات و آرتیفکت‌های CSV خودش را دارد؛ گزارش HTML هم مستقل و قابل ارسال است.
-- **محلی و خصوصی.** دادهٔ شما از دستگاه خارج نمی‌شود. هیچ اتصالی به بروکر، سفارش زنده یا سرویس ابری وجود ندارد.
-- **دوزبانه و RTL.** رابط Streamlit به‌صورت پیش‌فرض فارسی و راست‌به‌چپ است و بدون restart به انگلیسی سوییچ می‌کند.
-- **استراتژی قابل توسعه.** استراتژی‌های داخلی را می‌توان با پلاگین‌های پایتون در `strategies/` گسترش داد.
+- Loads local Parquet price data from `data/bars`.
+- Runs backtests, walkforward checks, and parameter optimization through PyBroker.
+- Supports multiple symbols, long and short positions, position caps, sizing modes, risk controls, and order options.
+- Models spread, slippage, commission, and carry per instrument.
+- Splits history chronologically and evaluates the strategy on later, unseen windows.
+- Applies sample, coverage, concentration, cost, expectancy, and loss guards.
+- Stores reproducible run artifacts and a standalone HTML report.
+- Offers a bilingual Streamlit UI with Persian and English, plus right-to-left layout.
 
-```mermaid
-flowchart LR
-    A[Local Parquet bars] --> B[PyBroker backtest / optimize]
-    B --> C{Guarded validation}
-    C -->|admissible + positive| D[Candidate]
-    C -->|economic failure| E[Rejected]
-    C -->|insufficient evidence| F[Needs more data]
-```
+## Why Edge Bench
 
-## در یک نگاه
+**A decision, not just a backtest.** A good-looking equity curve is not enough. Optimize produces a verdict with reasons: candidate, rejected, or not enough evidence.
 
-| موضوع | چه چیزی دریافت می‌کنید |
+**Costs are part of the strategy.** Spread, slippage, commission, and carry are modeled separately, including a stressed-cost pass. A strategy that only works with free execution does not pass.
+
+**Everything is reproducible.** Every run keeps its own settings snapshot, parameter set, trade ledger, and report. Changing today's settings does not rewrite yesterday's evidence.
+
+**Your data stays local.** There is no broker connection, no live order routing, no cloud service, and no third-party data upload.
+
+## At a glance
+
+| Area | What you get |
 | --- | --- |
-| موتور اجرا | PyBroker native: `backtest`، `walkforward`، `optimize` |
-| بازار | چند نماد، long/short، سقف پوزیشن، sizing قابل تنظیم |
-| هزینه | spread، slippage، commission و carry به‌ازای هر نماد |
-| اعتبارسنجی | foldهای زمانی، هزینهٔ استرس‌دار، گاردهای sample/coverage/concentration/loss |
-| رابط کاربری | Streamlit، فارسی/انگلیسی، داشبورد، اجرای جدید، تاریخچه، داده، تنظیمات، کتابخانهٔ استراتژی |
-| خروجی | `run.json`، `trades.csv`، `equity.csv`، آرتیفکت‌های اختیاری PyBroker، گزارش HTML |
-| استراتژی | سه استراتژی داخلی + پلاگین `breakout_pullback` + ایمپورت استراتژی از UI |
-| مخزن داده | Parquet محلی در `data/bars` |
-| مجوز | MIT |
+| Execution | PyBroker-native backtest, walkforward, and optimize |
+| Markets | Multi-symbol portfolios, long-only, short-only, or long/short |
+| Costs | Spread, slippage, commission, and carry per instrument |
+| Validation | Chronological test folds, cost stress, sample and concentration guards |
+| Interface | Streamlit dashboard, run form, history, data browser, settings, strategy library |
+| Output | Run metadata, trade ledger, equity curve, optional PyBroker artifacts, HTML report |
+| Strategies | Three built-ins plus importable Python plugins |
+| Data | Local Parquet bars in `data/bars` |
+| License | MIT |
 
-## شروع سریع
+## Quick start
 
-پیش‌نیاز: Python 3.11 یا جدیدتر.
+Requires Python 3.11 or newer.
 
 ```powershell
-# Windows PowerShell — از پوشهٔ پروژه
+# Windows PowerShell, from the project folder
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-برای macOS/Linux:
+On macOS or Linux:
 
 ```bash
 python -m venv .venv
@@ -59,94 +62,91 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-سپس داده‌ها را در `data/bars` قرار دهید (قرارداد فایل در بخش [داده](#داده) آمده است) و اجرا کنید:
+Add your price files to `data/bars` (see [Data](#data)), confirm them, and start the desk:
 
 ```powershell
 python -m edgebench data
 python -m edgebench serve
 ```
 
-میز کار روی `http://127.0.0.1:8501` بالا می‌آید. برای اجرای سریع بدون UI:
+The UI opens at `http://127.0.0.1:8501`. The first experiment can also run from the terminal:
 
 ```powershell
-python -m edgebench backtest --symbol BTCUSDT --timeframe 1h --strategy ema_cross --start 2024-01-01 --end 2024-12-31
 python -m edgebench optimize --symbol BTCUSDT --timeframe 1h --strategy ema_cross --start 2024-01-01 --end 2026-06-30 --trials 100 --folds 3
 ```
 
+## How a run works
+
+```mermaid
+flowchart LR
+    A[Local bars] --> B[Backtest or optimize]
+    B --> C[Chronological test folds]
+    C --> D{Cost-aware verdict}
+    D --> E[Candidate]
+    D --> F[Rejected]
+    D --> G[Needs more data]
+```
+
+1. **Load data.** Point the app at local Parquet bars. No download step is bundled.
+2. **Run an experiment.** Use `backtest` for a quick look, `walkforward` for a method check, or `optimize` for the guarded decision.
+3. **Read the verdict.** The result explains what passed, what failed, and whether the evidence is strong enough to continue.
+
+`optimize` is the decision engine: it trains on the first part of the history and tests on later, unseen windows. `backtest` and `walkforward` are useful checks, but they are not the final verdict.
+
+## Strategies and plugins
+
+| Strategy | Source | Idea |
+| --- | --- | --- |
+| `ema_cross` | Built-in | Fast and slow EMA cross for long entries and exits |
+| `ema_cross_ls` | Built-in | EMA cross for long and short positions |
+| `rsi_reversion` | Built-in | Enter oversold RSI and exit after recovery |
+| `breakout_pullback` | Plugin | Two-bar channel breakout, pullback, and continuation |
+
+Plugins are Python files in `strategies/`. They appear next to built-in strategies in both the UI and the CLI.
+
+**Add a strategy from the UI:**
+
+1. Open **Strategies**.
+2. Download `strategy_template.py`.
+3. Edit `STRATEGY` and `build()`.
+4. Import the file and select the strategy in **New run**.
+
+**Security note:** plugin code runs locally with normal Python permissions. Import only files you trust. The AST check is a safety rail, not a sandbox.
+
+**Plugin tip:** UI parameters arrive as floats. Convert a period to `int(...)` before using it in `rolling()`. The downloaded template already does this.
+
 ## CLI
 
-| دستور | کار |
+| Command | Purpose |
 | --- | --- |
-| `python -m edgebench serve` | اجرای میز کار Streamlit |
-| `python -m edgebench backtest` | بک‌تست تک‌بازه‌ای با پارامتر ثابت |
-| `python -m edgebench optimize` | جست‌وجوی Optuna + اعتبارسنجی foldهای زمانی + تصمیم |
-| `python -m edgebench walkforward` | walkforward بومی PyBroker برای بررسی روش |
-| `python -m edgebench list` | فهرست اجراهای ذخیره‌شده |
-| `python -m edgebench show <run-id>` | نمایش خلاصهٔ یک اجرا (`--json` برای خروجی کامل) |
-| `python -m edgebench report <run-id>` | ساخت/بازسازی گزارش HTML |
-| `python -m edgebench data` | فهرست داده‌ها یا تایم‌فریم‌های یک نماد |
+| `python -m edgebench serve` | Launch the Streamlit research desk |
+| `python -m edgebench backtest` | Fixed-parameter backtest over one range |
+| `python -m edgebench optimize` | Optuna search, chronological folds, and verdict |
+| `python -m edgebench walkforward` | Native PyBroker walkforward method check |
+| `python -m edgebench list` | List stored runs |
+| `python -m edgebench show <run-id>` | Show a run summary (`--json` for full output) |
+| `python -m edgebench report <run-id>` | Build or rebuild the HTML report |
+| `python -m edgebench data` | List datasets or timeframes for a symbol |
 
-پارامترها با `--param` ارسال می‌شوند:
+Parameters can be passed directly:
 
 ```powershell
 python -m edgebench backtest --symbol BTCUSDT --timeframe 1h --strategy ema_cross --param fast=9 --param slow=20
 ```
 
-`--root` اجازه می‌دهد از یک workspace دیگر (با config و data خودش) استفاده کنید:
+Common execution options include position mode, long and short caps, three sizing modes, leverage, interest, rotation, stops, take profit, trailing stops, hold limits, and market or limit orders. Run `python -m edgebench backtest --help` for the full list.
 
-```powershell
-python -m edgebench backtest --symbol BTCUSDT --timeframe 1h --strategy ema_cross --root .\workspaces\demo
-```
+`--root` lets you use a separate workspace with its own `config` and `data` folders.
 
-<details>
-<summary>فلگ‌های پیشرفتهٔ اجرا</summary>
+## Data
 
-- `--position-mode default|long_only|short_only`
-- `--max-long N` و `--max-short N` برای سقف پوزیشن
-- `--size-mode target_percent|value|amount`
-- `--size-percent N`، `--size-value N` یا `--size-amount N`
-- `--leverage N` و `--interest-rate N`
-- `--rotation` / `--no-rotation` و `--worst-rank-held N`
-- `--stop-loss PCT`، `--take-profit PCT`، `--trailing-stop PCT`، `--hold-bars N`
-- `--entry-order market|limit`، `--exit-order market|limit`
-- `--limit-offset-bps N` و `--timeout-bars N`
-- `--folds N`، `--train-fraction F`، `--score NAME` و `--opt-windows N` برای Optimize
-
-اگر نمادها ارز نقل‌قول متفاوت داشته باشند، اجرا انجام می‌شود اما P&L به‌عنوان mixed-currency علامت می‌خورد.
-
-</details>
-
-## استراتژی‌ها و پلاگین‌ها
-
-| استراتژی | منبع | منطق |
-| --- | --- | --- |
-| `ema_cross` | داخلی | کراس EMA سریع/کند برای ورود و خروج long |
-| `ema_cross_ls` | داخلی | کراس EMA برای long و short |
-| `rsi_reversion` | داخلی | ورود در اشباع فروش RSI و خروج پس از بازیابی |
-| `breakout_pullback` | پلاگین | شکست کانال دو کندلی + پول‌بک و ادامهٔ صعودی |
-
-پلاگین‌ها فایل‌های `.py` در `strategies/` هستند و در UI و CLI کنار استراتژی‌های داخلی انتخاب می‌شوند.
-
-**افزودن استراتژی از UI:**
-
-1. به صفحهٔ **استراتژی‌ها** بروید.
-2. قالب `strategy_template.py` را دانلود کنید.
-3. `STRATEGY` و تابع `build()` را ویرایش کنید.
-4. فایل را ایمپورت کنید و استراتژی را در **New run** انتخاب کنید.
-
-**نکتهٔ مهم:** کد پلاگین به‌صورت محلی و با دسترسی‌های پایتون اجرا می‌شود. فقط فایل‌هایی را ایمپورت کنید که به آن‌ها اعتماد دارید. اعتبارسنجی AST یک sandbox امنیتی نیست.
-
-**نکتهٔ فنی:** پارامترهای دوره‌ای از UI به‌صورت عدد اعشاری می‌رسند؛ در اندیکاتور قبل از `rolling()` از `int(...)` استفاده کنید. قالب دانلودی همین کار را انجام می‌دهد.
-
-## داده
-
-برنامه فقط `data/bars` را می‌خواند و داده دانلود نمی‌کند. فایل‌ها را به این شکل نام‌گذاری کنید:
+The app reads only `data/bars` and does not download market data.
 
 ```text
 data/bars/<SYMBOL>_<slug>.parquet
 ```
 
-| تایم‌فریم | slug فایل |
+| Timeframe | File slug |
 | --- | --- |
 | 1m | `1min` |
 | 5m | `5m` |
@@ -158,105 +158,68 @@ data/bars/<SYMBOL>_<slug>.parquet
 | 1w | `1w` |
 | 1M | `1mon` |
 
-ستون‌های اجباری: `timestamp`، `open`، `high`، `low`، `close`. ستون `volume` اختیاری است. زمان‌ها UTC در نظر گرفته می‌شوند.
+Required columns are `timestamp`, `open`, `high`, `low`, and `close`. `volume` is optional. Timestamps are treated as UTC.
 
-`data/bars` و `data/source` در Git نادیده گرفته می‌شوند تا دادهٔ سنگین یا خصوصی وارد مخزن نشود. پوشهٔ `data/sample/` فقط یک نمونهٔ خام است و در زمان اجرا خوانده نمی‌شود؛ فقط `data/bars/` استفاده می‌شود.
+Full bar data is not committed because it is large. `data/bars` and `data/source` are ignored. The repository includes one small raw sample under `data/sample/`, which is not loaded at runtime; only `data/bars/` is used.
 
-## معنی وضعیت‌ها
+## Verdicts
 
-| وضعیت | معنی |
+| Verdict | Meaning |
 | --- | --- |
-| **CANDIDATE** (`PAPER-TEST`) | شواهد قابل قبول است و expectancy در هزینهٔ عادی و استرس‌دار مثبت است؛ کاندیدای paper trading |
-| **REJECTED** (`REJECT`) | شواهد کافی است اما معیار اقتصادی یا سقف ضرر رد شده |
-| **NEEDS MORE DATA** (`INCONCLUSIVE`) | شواهد قابل استناد نیست: تعداد معامله کم، پوشش ناکافی، تمرکز زیاد یا هزینهٔ ناقص |
-| **NO VERDICT** (`UNSCORED`) | بک‌تست تک‌بازه‌ای یا walkforward خام؛ تصمیم محافظت‌شده محسوب نمی‌شود |
+| **Candidate** (`PAPER-TEST`) | Evidence is admissible, and expectancy is positive under base and stressed costs. The idea can move to paper trading. |
+| **Rejected** (`REJECT`) | Evidence is sufficient, but an economic or loss criterion failed. |
+| **Needs more data** (`INCONCLUSIVE`) | Evidence is not admissible yet: too few trades, weak coverage, high concentration, or incomplete costs. |
+| **No verdict** (`UNSCORED`) | A single-range backtest or a raw walkforward. Useful for inspection, but not the guarded decision. |
 
-تصمیم محافظت‌شده از **Optimize** می‌آید: تقسیم زمانی آموزش/آزمون، foldهای متعدد، expectancy پایه و استرس‌دار، حد ضرر، تمرکز و کفایت نمونه. `backtest` و `walkforward` برای بررسی سریع روش هستند، نه جایگزین تصمیم.
+The guards include minimum trades per test fold, positive test folds, active days, single-day and single-trade concentration, uninterrupted data coverage, complete cost inputs, pooled expectancy under base and stressed costs, and a configurable loss limit.
 
-## خروجی‌ها و تکرارپذیری
+## Outputs
 
-هر اجرا در `runs/` ذخیره می‌شود و گزارش آن در `reports/` ساخته می‌شود:
+Each run is written to `runs/` and each report to `reports/`:
 
-| مسیر | محتوا |
-| --- | --- |
-| `runs/index.jsonl` | فهرست سریع اجراها |
-| `runs/<run-id>/run.json` | snapshot تنظیمات، پارامترها، خلاصه، تصمیم و دلایل |
-| `runs/<run-id>/trades.csv` | لجر کامل معاملات با هزینه‌های تفکیک‌شده |
-| `runs/<run-id>/equity.csv` | equity curve |
-| `runs/<run-id>/signals_*.csv` | سیگنال‌های PyBroker (اختیاری) |
-| `runs/<run-id>/orders.csv` | سفارش‌ها (اختیاری) |
-| `runs/<run-id>/stops.csv` | stopها (اختیاری) |
-| `runs/<run-id>/portfolio.csv` | portfolio barها (اختیاری) |
-| `runs/<run-id>/positions.csv` | position barها (اختیاری) |
-| `reports/<run-id>.html` | گزارش مستقل و قابل ارسال |
+- `runs/index.jsonl` for a quick run index.
+- `runs/<run-id>/run.json` for settings, parameters, summary, verdict, and reasons.
+- `runs/<run-id>/trades.csv` for the full trade ledger with separated costs.
+- `runs/<run-id>/equity.csv` for the equity curve.
+- Optional PyBroker CSV artifacts for signals, orders, stops, portfolio bars, and position bars.
+- `reports/<run-id>.html` for a standalone report that can be shared.
 
-`runs/` و `reports/` در Git نادیده گرفته می‌شوند. برای بازسازی گزارش:
+`runs/` and `reports/` are ignored by Git. Rebuild a report with:
 
 ```powershell
 python -m edgebench report <run-id>
 ```
 
-## تنظیمات
+## Configuration
 
-تنظیمات از UI (تب‌های **Simple** و **Advanced**) یا مستقیم از JSON قابل ویرایش است:
+Settings are editable from the UI (**Simple** and **Advanced** tabs) or directly in JSON:
 
-| فایل | نقش |
+| File | Purpose |
 | --- | --- |
-| `config/settings.json` | sizing، execution، ریسک، order، اعتبارسنجی، Optimize و walkforward |
-| `config/costs.json` | هزینه‌های هر نماد و flagهای material |
-| `config/strategies.json` | بازهٔ پارامترهای استراتژی‌های داخلی |
-| `config/instruments.json` | نام نمایشی، ارز، step و precision هر نماد |
+| `config/settings.json` | Sizing, execution, risk, orders, validation, optimize, and walkforward defaults |
+| `config/costs.json` | Per-instrument cost inputs and material flags |
+| `config/strategies.json` | Parameter ranges for built-in strategies |
+| `config/instruments.json` | Display names, currencies, quantity steps, and precision |
 
-نوشتن تنظیمات atomic است و قبل از هر ذخیره، یک backup با timestamp در `config/backups/` ساخته می‌شود. اجراهای قبلی snapshot تنظیمات خودشان را نگه می‌دارند و با تغییر تنظیمات عوض نمی‌شوند.
+Saves are atomic and create a timestamped backup under `config/backups/`. Existing runs keep their own settings snapshot.
 
-مقادیر هزینه در `config/costs.json` فرض‌های retail هستند؛ قبل از قضاوت نهایی، آن‌ها را با کارگزار یا صرافی واقعی خود جایگزین کنید.
+Cost values are retail assumptions. Replace them with your broker's or exchange's actual schedule before making a judgment.
 
-## توسعه و کیفیت
+## Quality
 
 ```powershell
 python -m pytest
 python -m ruff check .
 ```
 
-سوئیت تست شامل بک‌تست، optimize، walkforward، validation، هزینه‌ها، داده، تنظیمات، smoke test صفحات Streamlit و ایمپورت پلاگین است.
+The test suite covers backtests, optimize, walkforward, validation, costs, data loading, settings, Streamlit page smoke tests, and plugin imports.
 
-ساختار پروژه:
+## Limits
 
-```text
-edgebench/     اپلیکیشن، موتور اجرا، اعتبارسنجی، CLI و UI
-config/        تنظیمات JSON قابل ویرایش
-data/bars/     مخزن Parquet محلی (ignored)
-strategies/    استراتژی‌های پلاگین
-tests/         تست‌های pytest
-runs/          آرتیفکت‌های اجرا (ignored)
-reports/       گزارش‌های HTML (ignored)
-```
-
-## محدودیت‌ها
-
-- این ابزار پژوهش محلی است؛ بروکر، سفارش زنده، اتصال صرافی و اجرای واقعی ندارد.
-- هیچ خروجی این پروژه توصیهٔ سرمایه‌گذاری یا تضمین سود نیست.
-- کیفیت داده، دقت هزینه‌ها و انتخاب پارامترها مسئولیت کاربر است.
-- مقادیر هزینه و فرض‌های execution باید با شرایط واقعی بازار هم‌راستا شوند.
-- پلاگین‌ها کد پایتون دلخواه اجرا می‌کنند؛ فقط منبع مورد اعتماد ایمپورت کنید.
-
-## English at a glance
-
-Edge Bench is a local, PyBroker-native research desk for systematic trading ideas. It combines explicit per-symbol costs, chronological validation folds, cost-stress testing, and guarded verdicts so weak ideas are rejected before paper trading.
-
-- Runs `backtest`, `walkforward`, and `optimize` through PyBroker.
-- Supports multi-symbol portfolios, long/short modes, position caps, sizing modes, risk controls, and order/fill options.
-- Models spread, slippage, commission, and carry explicitly.
-- Produces reproducible run artifacts, standalone HTML reports, and a bilingual Streamlit UI.
-- Supports built-in strategies and trusted Python strategy plugins.
-- Runs entirely locally: no broker connection, no live orders, no investment advice.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m edgebench serve
-```
+- This is a research tool. It has no broker connection, live order routing, or exchange execution.
+- It does not provide investment advice or guarantee results.
+- Data quality, cost assumptions, and parameter choices remain your responsibility.
+- Plugins execute arbitrary Python. Treat them like any other local script.
 
 ## License
 
