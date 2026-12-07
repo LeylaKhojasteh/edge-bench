@@ -1,5 +1,7 @@
 # Edge Bench
 
+[![CI](https://github.com/LeylaKhojasteh/edge-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/LeylaKhojasteh/edge-bench/actions/workflows/ci.yml)
+
 > **Research first. Trade later.**
 
 Edge Bench is a local research desk for systematic trading ideas. It runs on PyBroker, models trading costs explicitly, tests ideas on time windows they have not seen, and returns a clear verdict before an idea reaches paper trading.
@@ -160,7 +162,7 @@ data/bars/<SYMBOL>_<slug>.parquet
 
 Required columns are `timestamp`, `open`, `high`, `low`, and `close`. `volume` is optional. Timestamps are treated as UTC.
 
-Full bar data is not committed because it is large. `data/bars` and `data/source` are ignored. The repository includes one small raw sample under `data/sample/`, which is not loaded at runtime; only `data/bars/` is used.
+Full bar data is not committed because it is large. `data/bars` and `data/source` are ignored. The repository includes one small raw sample under `data/sample/`, which is not loaded at runtime; only `data/bars/` is used. Small 2024 fixtures under `tests/fixtures/` are used only by the test suite and CI.
 
 ## Verdicts
 
@@ -212,7 +214,7 @@ python -m pytest
 python -m ruff check .
 ```
 
-The test suite covers backtests, optimize, walkforward, validation, costs, data loading, settings, Streamlit page smoke tests, and plugin imports.
+The test suite covers backtests, optimize, walkforward, validation, costs, data loading, settings, Streamlit page smoke tests, and plugin imports. CI runs the same lint and test checks on every push and pull request, using the small fixtures in `tests/fixtures/`.
 
 ## Limits
 
