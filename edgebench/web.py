@@ -36,6 +36,12 @@ from edgebench.research import (
     run_walkforward_job,
 )
 from edgebench.settings_ui import render_settings
+from edgebench.strategies import (
+    PLUGIN_ERRORS,
+    PLUGIN_REGISTRY,
+    STRATEGY_TEMPLATE,
+    import_plugin_source,
+)
 from edgebench.trades import summary_metrics
 from edgebench.validation import walkforward_windows
 
@@ -54,7 +60,14 @@ RED = "#F87171"
 AMBER = "#FBBF24"
 MUTED = "#9AA4B2"
 
-NAV = ["🏠 Dashboard", "🧪 New run", "🧾 Runs", "🗄️ Data", "⚙️ تنظیمات"]
+NAV = [
+    "🏠 Dashboard",
+    "🧪 New run",
+    "🧾 Runs",
+    "🗄️ Data",
+    "⚙️ تنظیمات",
+    "🧩 استراتژی‌ها",
+]
 
 
 def _css() -> str:
@@ -1728,6 +1741,59 @@ def _render_runs() -> None:
         _render_run_detail(payload)
 
 
+def _render_strategies() -> None:
+    context = ResearchContext.load(PROJECT_ROOT)
+    st.markdown('<div class="section-title">Strategy library</div>', unsafe_allow_html=True)
+    rows = []
+    for name, metadata in context.strategies.items():
+        params = ", ".join(item.get("name", "?") for item in metadata.get("params", []))
+        rows.append(
+            {
+                "Name": name,
+                "Display": metadata.get("display_name", name),
+                "Parameters": params or "—",
+                "Source": ("Plugin" if name in PLUGIN_REGISTRY else "Built-in"),
+            }
+        )
+    st.dataframe(
+        pd.DataFrame(rows),
+        hide_index=True,
+        width="stretch",
+        alt="Installed strategies",
+    )
+    st.download_button(
+        "Download template",
+        data=STRATEGY_TEMPLATE.encode("utf-8"),
+        file_name="strategy_template.py",
+        mime="text/x-python",
+        width="stretch",
+    )
+    st.caption("Only import trusted Python files. Uploaded code runs locally.")
+    uploaded = st.file_uploader(
+        translate_text("Import strategy (.py)"),
+        type=["py"],
+    )
+    if uploaded is not None:
+        try:
+            source = uploaded.getvalue().decode("utf-8")
+        except UnicodeDecodeError:
+            st.error("Strategy file must be UTF-8 encoded.")
+        else:
+            if len(source) > 200_000:
+                st.error("Strategy file is larger than 200 KB.")
+            elif st.button("Import strategy", key="import_strategy", width="stretch"):
+                try:
+                    metadata = import_plugin_source(source, root=PROJECT_ROOT)
+                    st.success(f"{translate_text('Imported')} {metadata['name']}")
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001 - show the plugin error
+                    st.error(f"{translate_text('Import failed:')} {type(exc).__name__}: {exc}")
+    if PLUGIN_ERRORS:
+        with st.expander("Plugin errors", expanded=False):
+            for error in PLUGIN_ERRORS:
+                st.write(f"- {error}")
+
+
 def _render_data() -> None:
     st.markdown('<div class="section-title">Local data</div>', unsafe_allow_html=True)
     datasets = list_datasets()
@@ -1849,8 +1915,10 @@ def main() -> None:
         _render_runs()
     elif page == NAV[3]:
         _render_data()
-    else:
+    elif page == NAV[4]:
         render_settings(ResearchContext.load(PROJECT_ROOT))
+    else:
+        _render_strategies()
     _inject_label_help()
 
 

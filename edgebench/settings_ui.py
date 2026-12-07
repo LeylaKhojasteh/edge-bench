@@ -8,6 +8,7 @@ from typing import Any
 
 import streamlit as st
 
+from edgebench.config import load_strategies
 from edgebench.i18n import translate_text
 from edgebench.research import ResearchContext
 from edgebench.settings import SettingsError, save_config
@@ -92,7 +93,7 @@ def _render_costs(costs: dict[str, Any]) -> None:
 def render_settings(context: ResearchContext) -> None:
     settings = copy.deepcopy(context.settings)
     costs = copy.deepcopy(context.costs)
-    strategies = copy.deepcopy(context.strategies)
+    strategies = copy.deepcopy(load_strategies(context.root))
     execution = settings.setdefault("execution", {})
     risk = execution.setdefault("risk", {})
     orders = execution.setdefault("orders", {})

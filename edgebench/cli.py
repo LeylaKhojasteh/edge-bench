@@ -44,6 +44,17 @@ def _params(values: list[str] | None) -> dict[str, Any]:
     return result
 
 
+def _require_strategy(context: ResearchContext, args: argparse.Namespace) -> bool:
+    if args.strategy in context.strategies:
+        return True
+    available = ", ".join(sorted(context.strategies))
+    print(
+        f"Unknown strategy {args.strategy!r}. Available: {available}",
+        file=sys.stderr,
+    )
+    return False
+
+
 def _display_status(payload: dict[str, Any]) -> str:
     status = str((payload.get("validation") or {}).get("verdict", {}).get("status", "UNSCORED"))
     return display_status(status)
@@ -53,7 +64,7 @@ def _console_label(value: Any) -> str:
     return str(value).replace("·", "/")
 
 
-def _print_summary(payload: dict[str, Any]) -> None:
+def _print_summary(payload: dict[str, Any], root: Path = PROJECT_ROOT) -> None:
     summary = payload.get("summary", {})
     verdict = (payload.get("validation") or {}).get("verdict", {})
     print(f"name:      {_console_label(payload.get('label', payload['run_id']))}")
@@ -73,7 +84,7 @@ def _print_summary(payload: dict[str, Any]) -> None:
         print(f"decision:  {_display_status(payload)} - {verdict.get('summary', '')}")
         for reason in verdict.get("reasons", []):
             print(f"  - {reason}")
-    print(f"report:    {reports_dir() / (payload['run_id'] + '.html')}")
+    print(f"report:    {reports_dir(root) / (payload['run_id'] + '.html')}")
 
 
 def _add_run_args(parser: argparse.ArgumentParser) -> None:
@@ -82,7 +93,7 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--strategy",
         required=True,
-        choices=["ema_cross", "ema_cross_ls", "rsi_reversion"],
+        help="Built-in or plugin strategy name",
     )
     parser.add_argument("--param", action="append", default=[], help="name=value, repeatable")
     parser.add_argument("--notional", type=float, help="legacy fixed-value sizing")
@@ -163,6 +174,8 @@ def _apply_overrides(context: ResearchContext, args: argparse.Namespace) -> None
 
 def _cmd_backtest(args: argparse.Namespace) -> int:
     context = ResearchContext.load(args.root)
+    if not _require_strategy(context, args):
+        return 2
     _apply_overrides(context, args)
     run_id, payload = run_backtest_job(
         symbols=args.symbol,
@@ -175,12 +188,14 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
         root=args.root,
         context=context,
     )
-    _print_summary(payload)
+    _print_summary(payload, root=args.root)
     return 0
 
 
 def _cmd_optimize(args: argparse.Namespace) -> int:
     context = ResearchContext.load(args.root)
+    if not _require_strategy(context, args):
+        return 2
     _apply_overrides(context, args)
     run_id, payload = run_optimize_job(
         symbols=args.symbol,
@@ -200,12 +215,14 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
         root=args.root,
         context=context,
     )
-    _print_summary(payload)
+    _print_summary(payload, root=args.root)
     return 0
 
 
 def _cmd_walkforward(args: argparse.Namespace) -> int:
     context = ResearchContext.load(args.root)
+    if not _require_strategy(context, args):
+        return 2
     _apply_overrides(context, args)
     run_id, payload = run_walkforward_job(
         symbols=args.symbol,
@@ -220,7 +237,7 @@ def _cmd_walkforward(args: argparse.Namespace) -> int:
         root=args.root,
         context=context,
     )
-    _print_summary(payload)
+    _print_summary(payload, root=args.root)
     return 0
 
 
@@ -258,7 +275,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
-        _print_summary(payload)
+        _print_summary(payload, root=args.root)
     return 0
 
 

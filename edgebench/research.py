@@ -20,7 +20,6 @@ from edgebench.config import (
     load_costs,
     load_instruments,
     load_settings,
-    load_strategies,
     reports_dir,
     runs_dir,
 )
@@ -35,7 +34,7 @@ from edgebench.engine import (
     run_walkforward,
 )
 from edgebench.sizing import SizingConfig
-from edgebench.strategies import StrategySpec, build_strategy
+from edgebench.strategies import StrategySpec, build_strategy, load_strategy_catalog
 from edgebench.trades import (
     build_trades,
     concat_trades,
@@ -90,7 +89,7 @@ class ResearchContext:
         return cls(
             settings=load_settings(root),
             costs=load_costs(root),
-            strategies=load_strategies(root),
+            strategies=load_strategy_catalog(root),
             instruments=load_instruments(root),
             root=Path(root),
         )
