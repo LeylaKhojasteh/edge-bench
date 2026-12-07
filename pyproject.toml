@@ -1,6 +1,6 @@
 [project]
 name = "edge-bench"
-version = "0.3.0"
+version = "0.3.1"
 description = "Local PyBroker research bench with explicit costs, walkforward, and guarded verdicts"
 requires-python = ">=3.11"
 dependencies = [
