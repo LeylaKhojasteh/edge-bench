@@ -9,7 +9,7 @@ dependencies = [
   "pandas>=2.2,<4",
   "pyarrow>=15,<27",
   "plotly>=6,<8",
-  "streamlit>=1.57,<2",
+  "streamlit>=1.67,<2",
 ]
 
 [project.scripts]

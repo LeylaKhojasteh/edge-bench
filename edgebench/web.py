@@ -12,7 +12,6 @@ from typing import Any
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-import streamlit.components.v1 as components
 from plotly.subplots import make_subplots
 
 from edgebench.config import PROJECT_ROOT, reports_dir, runs_dir
@@ -1832,7 +1831,7 @@ applyHelp();
 setInterval(applyHelp, 1000);
 </script>
 """.replace("__HELP__", payload)
-    components.html(script, height=0)
+    st.iframe(script, height=1)
 
 
 def main() -> None:
