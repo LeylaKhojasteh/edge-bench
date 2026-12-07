@@ -1,3 +1,3 @@
-"""PyBroker research bench for local, long-only market studies."""
+"""PyBroker research bench for local, long/short market studies."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
