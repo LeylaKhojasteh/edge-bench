@@ -249,6 +249,7 @@ def decide(
     max_tolerable_loss: float,
     annual_profit_pct: float,
     annual_trades: float,
+    annual_years: float,
     sharpe: float | None,
     sortino: float | None,
     calmar: float | None,
@@ -263,6 +264,7 @@ def decide(
     minutes = TIMEFRAME_MINUTES.get(timeframe)
     timeframe_hours = 744.0 if minutes is None else minutes / 60.0
     effective_gap = max(max_gap, timeframe_hours * 1.5)
+    annual_applicable = annual_years >= 1.0
     min_annual_profit = float(rules["min_annual_profit_pct"]) * 100.0
     min_annual_trades = float(rules["min_annual_trades"])
     min_sharpe = float(rules["min_sharpe"])
@@ -304,10 +306,15 @@ def decide(
         "pooled stressed expectancy > 0": stressed_ok,
         f"at least {min_positive} positive test folds": positive_folds >= min_positive,
         f"max equity drawdown <= {_fmt(max_tolerable_loss)} {model.currency}{loss_suffix}": loss_ok,
-        f"annual profit >= {_fmt(min_annual_profit, 1)}%": annual_profit_pct >= min_annual_profit,
-        f"annual trades >= {_fmt(min_annual_trades, 1)}": annual_trades >= min_annual_trades,
         f"sharpe >= {_fmt(min_sharpe, 2)}": sharpe is not None and sharpe >= min_sharpe,
     }
+    if annual_applicable:
+        economic[f"annual profit >= {_fmt(min_annual_profit, 1)}%"] = (
+            annual_profit_pct >= min_annual_profit
+        )
+        economic[f"annual trades >= {_fmt(min_annual_trades, 1)}"] = (
+            annual_trades >= min_annual_trades
+        )
     if sortino_enabled:
         economic[f"sortino >= {_fmt(min_sortino, 2)}"] = (
             sortino is not None and sortino >= min_sortino
@@ -340,12 +347,12 @@ def decide(
         )
     if stressed_ok is False:
         reasons.append("Pooled test expectancy is not positive under stressed costs.")
-    if annual_profit_pct < min_annual_profit:
+    if annual_applicable and annual_profit_pct < min_annual_profit:
         reasons.append(
             f"Annualized profit {_fmt(annual_profit_pct, 1)}% is below the "
             f"{_fmt(min_annual_profit, 1)}% minimum."
         )
-    if annual_trades < min_annual_trades:
+    if annual_applicable and annual_trades < min_annual_trades:
         reasons.append(
             f"Annualized trades {_fmt(annual_trades, 1)} is below the "
             f"{_fmt(min_annual_trades, 1)} minimum."
@@ -390,6 +397,7 @@ def decide(
         "performance": {
             "annual_profit_pct": annual_profit_pct,
             "annual_trades": annual_trades,
+            "years": annual_years,
             "sharpe": sharpe,
             "sortino": sortino,
             "calmar": calmar,
@@ -459,6 +467,7 @@ def validate_trades(
         max_tolerable_loss=max_tolerable_loss,
         annual_profit_pct=float(performance["annual_profit_pct"]),
         annual_trades=float(performance["annual_trades"]),
+        annual_years=float(performance["years"]),
         sharpe=performance["sharpe"],
         sortino=performance["sortino"],
         calmar=performance["calmar"],

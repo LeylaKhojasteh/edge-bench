@@ -177,8 +177,9 @@ def build_trades(
         initial_risk = (
             float(risk) * shares * multiplier if risk is not None and np.isfinite(risk) else np.nan
         )
-        mae_bps = float(trade.mae) / (shares * reference_entry) * 10_000.0
-        mfe_bps = float(trade.mfe) / (shares * reference_entry) * 10_000.0
+        denom = shares * reference_entry
+        mae_bps = float(trade.mae) / denom * 10_000.0 if denom else 0.0
+        mfe_bps = float(trade.mfe) / denom * 10_000.0 if denom else 0.0
         if trade.stop is not None:
             exit_reason = "stop"
         elif exit_date == final_dates.get(symbol):

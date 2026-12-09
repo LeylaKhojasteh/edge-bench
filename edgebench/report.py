@@ -110,9 +110,25 @@ def write_report(run_json: Path, output: Path) -> Path:
         ("Expectancy", summary.get("expectancy")),
         ("Win rate", f"{_fmt((summary.get('win_rate') or 0) * 100, 1)}%"),
         ("Profit factor", summary.get("profit_factor")),
-        ("Max closed drawdown", summary.get("max_drawdown")),
+        ("Max equity drawdown", summary.get("max_drawdown")),
         ("Max drawdown %", f"{_fmt(summary.get('max_drawdown_pct'), 2)}%"),
     ]
+    performance = verdict.get("performance") or {}
+    years = float(performance.get("years") or 0.0)
+    if years >= 1.0:
+        summary_rows.extend(
+            [
+                ("Annual profit %", f"{_fmt(performance.get('annual_profit_pct'), 2)}%"),
+                ("Trades / year", _fmt(performance.get("annual_trades"), 1)),
+            ]
+        )
+    summary_rows.extend(
+        [
+            ("Sharpe", _fmt(performance.get("sharpe"), 2)),
+            ("Sortino", _fmt(performance.get("sortino"), 2)),
+            ("Calmar", _fmt(performance.get("calmar"), 2)),
+        ]
+    )
     if payload.get("mode") == "optimize":
         summary_rows.extend(
             [
@@ -206,6 +222,12 @@ def write_report(run_json: Path, output: Path) -> Path:
             ],
         )
 
+    criteria = verdict.get("criteria") or {}
+    criteria_html = (
+        _table(["Criterion", "Passed"], [[name, passed] for name, passed in criteria.items()])
+        if criteria
+        else '<p class="muted">No guarded criteria were evaluated.</p>'
+    )
     reasons = verdict.get("reasons", [])
     reasons_html = (
         "<ul>" + "".join(f"<li>{html.escape(str(item))}</li>" for item in reasons) + "</ul>"
@@ -271,6 +293,9 @@ tbody tr:last-child td {{ border-bottom:0; }}
     }</table></div>
 <div class="card"><table>{_rows(summary_rows)}</table></div>
 </div>
+
+<h2>Criteria</h2>
+{criteria_html}
 
 <h2>Decision reasons</h2>
 {reasons_html}

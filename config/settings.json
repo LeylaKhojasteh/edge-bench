@@ -17,6 +17,8 @@
     "max_long_positions": null,
     "max_short_positions": null,
     "leverage": 1.0,
+    "round_fill_price": false,
+    "round_test_result": false,
     "interest_rate": 0.0,
     "rotation": false,
     "worst_rank_held": 1,

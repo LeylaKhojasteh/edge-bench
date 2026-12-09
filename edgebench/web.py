@@ -626,6 +626,50 @@ def _render_metrics(payload: dict[str, Any]) -> None:
         st.metric("Max drawdown", f"{_formatter(summary.get('max_drawdown_pct'))}%")
 
 
+def _render_performance(payload: dict[str, Any]) -> None:
+    verdict = _verdict(payload)
+    performance = verdict.get("performance") or {}
+    if not performance:
+        return
+    years = float(performance.get("years") or 0.0)
+    cols = st.columns(5)
+    index = 0
+    if years >= 1.0:
+        with cols[index]:
+            st.metric(
+                "Annual profit",
+                f"{_formatter(performance.get('annual_profit_pct'))}%",
+            )
+        index += 1
+        with cols[index]:
+            st.metric(
+                "Trades / year",
+                _formatter(performance.get("annual_trades"), 1),
+            )
+        index += 1
+    with cols[index]:
+        st.metric("Sharpe", _formatter(performance.get("sharpe"), 2))
+    index += 1
+    with cols[index]:
+        st.metric("Sortino", _formatter(performance.get("sortino"), 2))
+    index += 1
+    with cols[index]:
+        st.metric("Calmar", _formatter(performance.get("calmar"), 2))
+    criteria = verdict.get("criteria") or {}
+    if criteria:
+        with st.expander("Criteria", expanded=False):
+            frame = pd.DataFrame(
+                [{"Criterion": name, "Passed": bool(passed)} for name, passed in criteria.items()]
+            )
+            st.dataframe(
+                frame,
+                hide_index=True,
+                width="stretch",
+                column_config={"Passed": st.column_config.CheckboxColumn("Passed")},
+                alt="Verdict criteria",
+            )
+
+
 def _render_costs(payload: dict[str, Any]) -> None:
     run_id = str(payload["run_id"])
     trades = _load_trades(run_id)
@@ -997,6 +1041,7 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
         ):
             _clone_to_new_run(run_id, "Walkforward")
     _render_metrics(payload)
+    _render_performance(payload)
 
     st.markdown('<div class="section-title">Equity and drawdown</div>', unsafe_allow_html=True)
     with st.container(key="split"):
@@ -1764,6 +1809,57 @@ def _render_strategies() -> None:
         width="stretch",
         alt="Installed strategies",
     )
+    st.markdown("### افزودن استراتژی جدید")
+    st.markdown(
+        "برای اضافه‌کردن استراتژی، یک فایل پایتون می‌سازیم که دو چیز داشته باشد: "
+        "دیکشنری `STRATEGY` برای نام و پارامترها، و تابع `build` که `StrategySpec` "
+        "برمی‌گرداند. فایل را از همین صفحه ایمپورت می‌کنیم و در New run انتخاب می‌شود."
+    )
+    st.markdown(
+        "**قواعد مهم:** فقط از دادهٔ گذشته استفاده کن، ورود و خروج را روی کندل بسته تعریف کن، "
+        "هم‌زمان long و short باز نکن، و کد را فقط از منبع مورد اعتماد ایمپورت کن."
+    )
+    with st.expander("نمونهٔ کامل فایل استراتژی", expanded=False):
+        st.code(STRATEGY_TEMPLATE, language="python")
+    prompt = """You are writing a strategy plugin for the Edge Bench PyBroker research system.
+
+Return exactly one UTF-8 Python file. Do not add markdown fences or explanations.
+
+Required file contract:
+1) Define STRATEGY = {
+  "name": "lower_snake_case_name",
+  "display_name": "...",
+  "description": "...",
+  "params": [max 2 items, each with name/default/low/high/step],
+  "warmup": integer
+}
+2) Decorate build with @register_strategy(STRATEGY):
+   def build(name, spec, *, sizing, step, precision, timeframe=None):
+3) Import:
+   from edgebench.strategies import StrategySpec, register_strategy
+   from pybroker import ExecContext, hyperparam, indicator
+4) Create indicators with unique names prefixed by `name`. Do not use future data:
+   only close/open/high/low arrays up to the current bar; use [-2] for prior-bar levels
+   when the current bar must be excluded.
+5) Define execute(ctx: ExecContext):
+   - one position at a time; never open long and short simultaneously;
+   - enter only when flat;
+   - size with sizing.shares(ctx, step=step, precision=precision);
+   - long: ctx.buy_shares; short: ctx.sell_shares;
+   - exit long: ctx.sell_all_shares(); exit short: ctx.cover_all_shares().
+6) Define score(ctx) and set both ctx.long_score and ctx.short_score.
+7) Return StrategySpec with name, display_name, hyperparams, indicators, execute,
+   score, defaults, user_to_internal, warmup.
+8) Do not import os, subprocess, sys, shutil, eval, exec, open, requests, or network code.
+9) Do not hardcode prices, dates, symbols, account sizes, or future values.
+
+Use the provided Edge Bench strategy_template.py as the structural reference.
+Implement the trading idea I describe next. Keep the code deterministic and self-contained.
+"""
+
+    st.markdown("### پرامپت ساخت استراتژی با AI")
+    st.caption("برای کپی، روی آیکون کپی گوشهٔ کد بزنید.")
+    st.code(prompt, language="text")
     st.download_button(
         "Download template",
         data=STRATEGY_TEMPLATE.encode("utf-8"),
@@ -1892,6 +1988,7 @@ def main() -> None:
             """,
             unsafe_allow_html=True,
         )
+        st.markdown('<div style="height:14px"></div>', unsafe_allow_html=True)
         if st.button(translate_text("New run"), key="sidebar_new_run", width="stretch"):
             st.session_state["nav_target"] = NAV[1]
             st.rerun()
