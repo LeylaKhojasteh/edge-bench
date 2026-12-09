@@ -229,6 +229,10 @@ def decide(
     base_ok = float(pooled.get("expectancy") or 0.0) > 0
     stressed_ok = float(stressed_pooled.get("expectancy") or 0.0) > 0
 
+    loss_pct = rules.get("max_tolerable_loss_pct")
+    loss_suffix = (
+        f" ({_fmt(float(loss_pct) * 100.0, 0)}% of capital)" if loss_pct is not None else ""
+    )
     admissibility = {
         "cost inputs complete": costs_complete,
         "samples adequate": sample_ok,
@@ -239,7 +243,7 @@ def decide(
         "pooled base expectancy > 0": base_ok,
         "pooled stressed expectancy > 0": stressed_ok,
         f"at least {min_positive} positive test folds": positive_folds >= min_positive,
-        f"closed drawdown <= {_fmt(max_tolerable_loss)} {model.currency}": loss_ok,
+        f"max equity drawdown <= {_fmt(max_tolerable_loss)} {model.currency}{loss_suffix}": loss_ok,
     }
     failed_admissibility = [name for name, passed in admissibility.items() if not passed]
     failed_economic = [name for name, passed in economic.items() if not passed]
@@ -271,8 +275,8 @@ def decide(
         reasons.append(f"Only {positive_folds} of {len(fold_rows)} test folds are positive.")
     if not loss_ok:
         reasons.append(
-            f"Closed drawdown {_fmt(drawdown)} {model.currency} exceeds the declared "
-            f"loss limit {_fmt(max_tolerable_loss)} {model.currency}."
+            f"Max equity drawdown {_fmt(drawdown)} {model.currency} exceeds the declared "
+            f"loss limit {_fmt(max_tolerable_loss)} {model.currency}{loss_suffix}."
         )
 
     if failed_admissibility:
@@ -297,6 +301,7 @@ def decide(
         "positive_folds": positive_folds,
         "test_folds": len(fold_rows),
         "max_tolerable_loss": max_tolerable_loss,
+        "max_tolerable_loss_pct": loss_pct,
         "acceptance": {
             "min_trades_per_test_fold": min_trades,
             "min_positive_test_folds": min_positive,
@@ -304,6 +309,7 @@ def decide(
             "max_single_day_share": max_day_share,
             "max_single_trade_profit_share": max_trade_share,
             "max_unexplained_gap_hours": effective_gap,
+            "max_tolerable_loss_pct": loss_pct,
             "require_complete_costs": True,
             "require_positive_base": True,
             "require_positive_stressed": True,
@@ -320,6 +326,7 @@ def validate_trades(
     settings: Mapping[str, Any],
     timeframe: str,
     max_tolerable_loss: float,
+    max_drawdown_pct: float | None = None,
 ) -> dict[str, Any]:
     stress = settings["validation"]["cost_stress"]
     initial_cash = float(settings["sizing"]["initial_cash"])
@@ -329,6 +336,9 @@ def validate_trades(
         & (pd.to_datetime(trades["fill_time"]) <= split["test_end"])
     ].copy()
     pooled = summary_metrics(test_trades, initial_cash)
+    if max_drawdown_pct is not None:
+        pooled["max_drawdown_pct"] = float(max_drawdown_pct)
+        pooled["max_drawdown"] = initial_cash * float(max_drawdown_pct) / 100.0
     stressed_trades = test_trades.copy()
     stressed_trades["net_pnl"] = net_after_stress(
         test_trades,

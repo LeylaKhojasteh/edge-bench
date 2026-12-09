@@ -202,6 +202,24 @@ def _make_execution(
     risk = execution.get("risk", {})
     orders = execution.get("orders", {})
     rotation = bool(execution.get("rotation", False))
+    margin_call = execution.get("margin_call", {})
+    call_level = float(margin_call.get("call_level_pct", 100.0))
+    stop_out_level = float(margin_call.get("stop_out_level_pct", 50.0))
+
+    def _margin_level(ctx: ExecContext) -> float | None:
+        margin = float(ctx.total_margin)
+        if margin <= 0.0:
+            return None
+        return float(ctx.total_market_value) / margin * 100.0
+
+    def _margin_stop_out(ctx: ExecContext, level: float) -> bool:
+        if level > stop_out_level:
+            return False
+        if ctx.long_pos() is not None:
+            ctx.sell_all_shares()
+        if ctx.short_pos() is not None:
+            ctx.cover_all_shares()
+        return True
 
     def execute(ctx: ExecContext) -> None:
         current = np.asarray(ctx.date).reshape(-1)[-1]
@@ -211,7 +229,16 @@ def _make_execution(
             return
         had_long = ctx.long_pos() is not None
         had_short = ctx.short_pos() is not None
-        spec.execute(ctx)  # type: ignore[misc]
+        level = _margin_level(ctx)
+        if level is not None and _margin_stop_out(ctx, level):
+            pass
+        elif level is not None and level <= call_level:
+            # Margin-call level: no new entries, but let open positions exit.
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                return
+            spec.execute(ctx)  # type: ignore[misc]
+        else:
+            spec.execute(ctx)  # type: ignore[misc]
         if rotation and spec.score is not None:
             spec.score(ctx)
 

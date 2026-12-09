@@ -14,7 +14,7 @@ Edge Bench is a local research desk for systematic trading ideas. It runs on PyB
 
 - Loads local Parquet price data from `data/bars`.
 - Runs backtests, walkforward checks, and parameter optimization through PyBroker.
-- Supports multiple symbols, long and short positions, position caps, sizing modes, risk controls, and order options.
+- Runs one symbol at a time, with long and short positions, position caps, sizing modes, risk controls, and order options.
 - Models spread, slippage, commission, and carry per instrument.
 - Splits history chronologically and evaluates the strategy on later, unseen windows.
 - Applies sample, coverage, concentration, cost, expectancy, and loss guards.
@@ -36,7 +36,7 @@ Edge Bench is a local research desk for systematic trading ideas. It runs on PyB
 | Area | What you get |
 | --- | --- |
 | Execution | PyBroker-native backtest, walkforward, and optimize |
-| Markets | Multi-symbol portfolios, long-only, short-only, or long/short |
+| Markets | Single-symbol runs, long-only, short-only, or long/short |
 | Costs | Spread, slippage, commission, and carry per instrument |
 | Validation | Chronological test folds, cost stress, sample and concentration guards |
 | Interface | Streamlit dashboard, run form, history, data browser, settings, strategy library |
@@ -136,7 +136,7 @@ Parameters can be passed directly:
 python -m edgebench backtest --symbol BTCUSDT --timeframe 1h --strategy ema_cross --param fast=9 --param slow=20
 ```
 
-Common execution options include position mode, long and short caps, three sizing modes, leverage, interest, rotation, stops, take profit, trailing stops, hold limits, and market or limit orders. Run `python -m edgebench backtest --help` for the full list.
+Common execution options include position mode, long and short caps, fixed lots, fixed quantity, fixed notional, target-percent sizing, leverage, interest, rotation, stops, take profit, trailing stops, hold limits, and market or limit orders. Run `python -m edgebench backtest --help` for the full list.
 
 `--root` lets you use a separate workspace with its own `config` and `data` folders.
 
@@ -204,6 +204,10 @@ Settings are editable from the UI (**Simple** and **Advanced** tabs) or directly
 | `config/instruments.json` | Display names, currencies, quantity steps, and precision |
 
 Saves are atomic and create a timestamped backup under `config/backups/`. Existing runs keep their own settings snapshot.
+
+Margin levels use PyBroker's portfolio equity and margin. The defaults are a 100% margin-call level and a 50% stop-out level; when the stop-out level is breached at a bar close, open positions are closed. MetaTrader-style intrabar liquidation is not available from OHLC bars.
+
+Instrument specs in `config/instruments.json` include `contract_size`, `min_lot`, `lot_step`, and `leverage`. The defaults follow Alpari for EURUSD and GBPUSD (100,000 units per lot, 1:1000 leverage) and XAUUSD (100 oz per lot, 1:1000 leverage), with 0.01 minimum lots. Crypto uses one coin per lot with 1:1 leverage. Alpari does not list every USDT altcoin, so set those contract specs to your venue's values. With `sizing.mode = "lots"`, `amount` is a lot count, not a raw unit count.
 
 Cost values are retail assumptions. Replace them with your broker's or exchange's actual schedule before making a judgment.
 

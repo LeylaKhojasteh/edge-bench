@@ -3,12 +3,110 @@
     "display_name": "BTC / USDT",
     "currency": "USDT",
     "quantity_step": 0.01,
-    "quantity_precision": 2
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
   },
   "XAUUSD": {
     "display_name": "Gold / USD",
     "currency": "USD",
     "quantity_step": 0.01,
-    "quantity_precision": 2
+    "quantity_precision": 2,
+    "contract_size": 100.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1000.0
+  },
+  "EURUSD": {
+    "display_name": "Euro / US Dollar",
+    "currency": "USD",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 100000.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1000.0
+  },
+  "GBPUSD": {
+    "display_name": "British Pound / US Dollar",
+    "currency": "USD",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 100000.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1000.0
+  },
+  "ETHUSDT": {
+    "display_name": "Ether / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "BNBUSDT": {
+    "display_name": "BNB / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "ADAUSDT": {
+    "display_name": "Cardano / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "SOLUSDT": {
+    "display_name": "Solana / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "XRPUSDT": {
+    "display_name": "XRP / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "DOGEUSDT": {
+    "display_name": "Dogecoin / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "LTCUSDT": {
+    "display_name": "Litecoin / USDT",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
   }
 }

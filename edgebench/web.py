@@ -1114,11 +1114,13 @@ def _apply_base_run(context: ResearchContext) -> dict[str, Any] | None:
         return payload
 
     symbols = available_symbols()
-    base_symbols = payload.get("symbols") or str(payload.get("symbol", "")).split(" + ")
-    base_symbols = [symbol for symbol in base_symbols if symbol in symbols]
-    if base_symbols:
-        st.session_state["new_symbols"] = base_symbols
-    timeframes = available_timeframes(base_symbols[0]) if base_symbols else []
+    base_symbols = payload.get("symbols") or []
+    base_symbol = payload.get("symbol") or (base_symbols[0] if base_symbols else "")
+    if base_symbol not in symbols:
+        base_symbol = ""
+    if base_symbol:
+        st.session_state["new_symbol"] = base_symbol
+    timeframes = available_timeframes(base_symbol) if base_symbol else []
     timeframe = payload.get("timeframe")
     if timeframe in timeframes:
         st.session_state["new_timeframe"] = timeframe
@@ -1169,7 +1171,9 @@ def _apply_base_run(context: ResearchContext) -> dict[str, Any] | None:
     validation = settings.get("validation", {})
     optimize = settings.get("optimize", {})
     walkforward = settings.get("walkforward", {})
-    st.session_state["new_max_loss"] = float(validation.get("max_tolerable_loss", 2500.0))
+    st.session_state["new_max_loss_pct"] = (
+        float(validation.get("max_tolerable_loss_pct", 0.4)) * 100.0
+    )
     st.session_state["new_test_folds"] = int(validation.get("test_folds", 3))
     st.session_state["new_opt_train_fraction"] = float(validation.get("training_fraction", 0.25))
     st.session_state["new_trials"] = int(optimize.get("trials", 100))
@@ -1186,6 +1190,7 @@ def _apply_base_run(context: ResearchContext) -> dict[str, Any] | None:
 
 def _render_new_run() -> None:
     context = ResearchContext.load(PROJECT_ROOT)
+    max_loss_pct = float(context.settings["validation"].get("max_tolerable_loss_pct", 0.4)) * 100.0
     symbols = available_symbols()
     if not symbols:
         st.error("No local datasets found in data/bars.")
@@ -1196,23 +1201,21 @@ def _render_new_run() -> None:
     st.markdown('<div class="section-title">Configure a run</div>', unsafe_allow_html=True)
     top = st.columns([1.6, 1.0, 1.2])
     with top[0]:
-        selected_symbols = st.multiselect(
-            "Symbols",
+        default_symbol = "BTCUSDT" if "BTCUSDT" in symbols else symbols[0]
+        current_symbol = st.session_state.get("new_symbol", default_symbol)
+        if current_symbol not in symbols:
+            current_symbol = default_symbol
+        selected_symbol = st.selectbox(
+            "Symbol",
             symbols,
-            default=[symbols[0]],
-            key="new_symbols",
-            help="Select one or more symbols. PyBroker runs them as one portfolio.",
+            index=symbols.index(current_symbol),
+            key="new_symbol",
+            help="One symbol per run. Use separate runs for different instruments.",
         )
-    if not selected_symbols:
-        st.error("Select at least one symbol.")
-        return
-    common_timeframes = [
-        timeframe
-        for timeframe in available_timeframes(selected_symbols[0])
-        if all(timeframe in available_timeframes(symbol) for symbol in selected_symbols)
-    ]
+    selected_symbols = [selected_symbol]
+    common_timeframes = available_timeframes(selected_symbol)
     if not common_timeframes:
-        st.error("The selected symbols do not share a timeframe.")
+        st.error("The selected symbol has no timeframe data.")
         return
     default_timeframe = "1h" if "1h" in common_timeframes else common_timeframes[0]
     with top[1]:
@@ -1300,11 +1303,10 @@ def _render_new_run() -> None:
         with sizing_cols[0]:
             sizing_mode = st.selectbox(
                 "Sizing mode",
-                ["target_percent", "value", "amount"],
-                index=["target_percent", "value", "amount"].index(
+                ["target_percent", "value", "amount", "lots"],
+                index=["target_percent", "value", "amount", "lots"].index(
                     str(sizing_config.get("mode", "value"))
                 ),
-                format_func=translate_text,
                 key="new_sizing_mode",
             )
             target_percent = float(sizing_config.get("target_percent", 0.1))
@@ -1483,7 +1485,6 @@ def _render_new_run() -> None:
 
         trials = None
         sampler = None
-        max_loss = None
         windows = None
         train_fraction = None
         test_folds = None
@@ -1552,12 +1553,14 @@ def _render_new_run() -> None:
                     key="new_opt_windows",
                 )
             with score_windows[2]:
-                max_loss = st.number_input(
-                    "Max tolerable loss",
+                max_loss_pct = st.number_input(
+                    "Max tolerable loss (% of capital)",
                     min_value=0.0,
-                    value=float(context.settings["validation"]["max_tolerable_loss"]),
-                    step=100.0,
-                    key="new_max_loss",
+                    max_value=100.0,
+                    value=float(context.settings["validation"].get("max_tolerable_loss_pct", 0.4))
+                    * 100.0,
+                    step=1.0,
+                    key="new_max_loss_pct",
                 )
         elif mode == "Walkforward":
             wf_cols = st.columns(2)
@@ -1611,6 +1614,7 @@ def _render_new_run() -> None:
         "timeout_bars": int(timeout_bars) if timeout_bars else None,
     }
     context.settings["execution"] = execution
+    context.settings["validation"]["max_tolerable_loss_pct"] = float(max_loss_pct) / 100.0
     context.settings["sizing"].update(
         {
             "mode": sizing_mode,
@@ -1622,7 +1626,7 @@ def _render_new_run() -> None:
 
     try:
         with st.status(
-            f"Running {mode.lower()} on {' + '.join(selected_symbols)} {timeframe}",
+            f"Running {mode.lower()} on {selected_symbol} {timeframe}",
             expanded=True,
         ) as status:
             progress = st.progress(0.0, text="Preparing run...")
@@ -1655,7 +1659,7 @@ def _render_new_run() -> None:
                     end=str(end_date),
                     trials=trial_total,
                     sampler=sampler,
-                    max_tolerable_loss=float(max_loss or 0.0),
+                    max_tolerable_loss=None,
                     train_fraction=float(train_fraction or 0.25),
                     test_folds=int(test_folds or 3),
                     score=score,

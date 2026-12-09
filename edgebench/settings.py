@@ -45,7 +45,7 @@ def validate_settings(settings: Mapping[str, Any]) -> list[str]:
         except SettingsError as exc:
             errors.append(str(exc))
     sizing_mode = str(sizing.get("mode", "value"))
-    if sizing_mode not in {"target_percent", "value", "amount"}:
+    if sizing_mode not in {"target_percent", "value", "amount", "lots"}:
         errors.append("sizing.mode is invalid")
     for name, upper in (("target_percent", 1.0), ("value", None), ("amount", None)):
         try:
@@ -73,6 +73,21 @@ def validate_settings(settings: Mapping[str, Any]) -> list[str]:
             errors.append("execution.interest_rate cannot be negative")
     except SettingsError as exc:
         errors.append(str(exc))
+    margin_call = execution.get("margin_call", {})
+    try:
+        call_level = _finite_number(
+            margin_call.get("call_level_pct", 100.0), "execution.margin_call.call_level_pct"
+        )
+        stop_out_level = _finite_number(
+            margin_call.get("stop_out_level_pct", 50.0),
+            "execution.margin_call.stop_out_level_pct",
+        )
+        if call_level <= 0 or stop_out_level <= 0:
+            errors.append("execution.margin_call levels must be positive")
+        elif stop_out_level >= call_level:
+            errors.append("execution.margin_call.stop_out_level_pct must be below call_level_pct")
+    except SettingsError as exc:
+        errors.append(str(exc))
     if execution.get("rotation"):
         if (
             execution.get("max_long_positions") is None
@@ -96,7 +111,6 @@ def validate_settings(settings: Mapping[str, Any]) -> list[str]:
         "max_single_day_share",
         "max_single_trade_profit_share",
         "max_unexplained_gap_hours",
-        "max_tolerable_loss",
     ):
         try:
             value = _finite_number(validation.get(name), f"validation.{name}")
@@ -104,6 +118,15 @@ def validate_settings(settings: Mapping[str, Any]) -> list[str]:
                 errors.append(f"validation.{name} cannot be negative")
         except SettingsError as exc:
             errors.append(str(exc))
+    try:
+        loss_pct = _finite_number(
+            validation.get("max_tolerable_loss_pct"),
+            "validation.max_tolerable_loss_pct",
+        )
+        if not 0.0 <= loss_pct <= 1.0:
+            errors.append("validation.max_tolerable_loss_pct must be between 0 and 1")
+    except SettingsError as exc:
+        errors.append(str(exc))
     for name in ("min_train_trades", "trials", "windows"):
         value = optimize.get(name)
         if not isinstance(value, int) or value < 1:

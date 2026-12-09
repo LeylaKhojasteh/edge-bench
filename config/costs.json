@@ -32,5 +32,122 @@
       "commission": true,
       "carry": true
     }
+  },
+  "EURUSD": {
+    "currency": "USD",
+    "spread_bps": 0.3,
+    "slippage_bps": 0.2,
+    "commission_bps": 0.3,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "GBPUSD": {
+    "currency": "USD",
+    "spread_bps": 0.4,
+    "slippage_bps": 0.2,
+    "commission_bps": 0.3,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "ETHUSDT": {
+    "currency": "USDT",
+    "spread_bps": 0.5,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "BNBUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "ADAUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "SOLUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "XRPUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "DOGEUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "LTCUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
   }
 }

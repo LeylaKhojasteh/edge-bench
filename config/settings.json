@@ -7,7 +7,7 @@
     "initial_cash": 1000.0,
     "quantity_step": 0.01,
     "quantity_precision": 2,
-    "mode": "amount",
+    "mode": "lots",
     "amount": 0.01,
     "target_percent": 0.1,
     "value": 10000.0
@@ -20,6 +20,10 @@
     "interest_rate": 0.0,
     "rotation": false,
     "worst_rank_held": 1,
+    "margin_call": {
+      "call_level_pct": 100.0,
+      "stop_out_level_pct": 50.0
+    },
     "risk": {
       "stop_loss_pct": null,
       "take_profit_pct": null,
@@ -48,7 +52,7 @@
     "max_single_day_share": 0.5,
     "max_single_trade_profit_share": 0.5,
     "max_unexplained_gap_hours": 96.0,
-    "max_tolerable_loss": 100.0,
+    "max_tolerable_loss_pct": 0.4,
     "cost_stress": {
       "spread_multiplier": 2.0,
       "slippage_multiplier": 2.0,

@@ -21,7 +21,7 @@ def test_new_run_defaults_to_hourly():
     assert app.selectbox(key="new_timeframe").value == "1h"
     assert app.selectbox(key="new_strategy").value == "ema_cross"
     assert app.selectbox(key="new_position_mode").value == "default"
-    assert app.multiselect(key="new_symbols").value == ["BTCUSDT"]
+    assert app.selectbox(key="new_symbol").value == "BTCUSDT"
 
 
 def test_settings_page_renders():

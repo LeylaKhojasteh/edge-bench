@@ -12,3 +12,11 @@ data/bars/
 .env
 .streamlit/secrets.toml
 .DS_Store
+
+# Local research strategies: keep private; one plugin sample is tracked.
+strategies/breakout_pullback_ls.py
+strategies/donchian_breakout.py
+strategies/ts_momentum.py
+strategies/dual_ma_trend.py
+strategies/bollinger_reversion.py
+strategies/rsi2_reversion.py

@@ -98,7 +98,10 @@ class ResearchContext:
 def _symbols(value: Any) -> tuple[str, ...]:
     if isinstance(value, str):
         return (value,)
-    return tuple(dict.fromkeys(str(item) for item in value))
+    values = tuple(dict.fromkeys(str(item) for item in value))
+    if len(values) != 1:
+        raise ValueError("Only single-symbol runs are supported")
+    return values
 
 
 def _spec(
@@ -116,7 +119,11 @@ def _spec(
     symbol_list = _symbols(symbols)
     panel = load_panel(symbol_list, timeframe, start=start, end=end, root=context.root)
     models = {symbol: load_cost_model(context.costs, symbol) for symbol in symbol_list}
-    resolved = sizing or SizingConfig.from_settings(context.settings, notional=notional)
+    resolved = sizing or SizingConfig.from_settings(
+        context.settings,
+        notional=notional,
+        instruments=context.instruments,
+    )
     sizing_settings = context.settings["sizing"]
     spec = build_strategy(
         strategy,
@@ -369,6 +376,21 @@ def _write_run(
     return directory
 
 
+def _apply_instrument_leverage(context: ResearchContext, symbols: list[str]) -> None:
+    """Apply per-instrument leverage; mixed portfolios keep the configured value."""
+
+    execution = context.settings.setdefault("execution", {})
+    fallback = float(execution.get("leverage", 1.0))
+    values = {
+        symbol: float(context.instruments.get(symbol, {}).get("leverage", fallback))
+        for symbol in symbols
+    }
+    unique = set(values.values())
+    if len(unique) == 1:
+        execution["leverage"] = unique.pop()
+    # Mixed-leverage portfolios keep the configured execution leverage.
+
+
 def run_backtest_job(
     *,
     symbols: Any,
@@ -385,6 +407,7 @@ def run_backtest_job(
     configure_output(quiet=True)
     reset_registry()
     symbol_list = _symbols(symbols)
+    _apply_instrument_leverage(context, symbol_list)
     spec, models, panel, sizing_config = _spec(
         context,
         strategy,
@@ -422,6 +445,12 @@ def run_backtest_job(
     if not trades.empty:
         trades["run_id"] = run_id
     summary = summary_metrics(trades, float(context.settings["sizing"]["initial_cash"]))
+    pybroker_metrics = _metrics_payload(result)
+    pybroker_values = {row["name"]: row["value"] for row in pybroker_metrics}
+    if "max_drawdown" in pybroker_values:
+        summary["max_drawdown"] = abs(float(pybroker_values["max_drawdown"]))
+    if "max_drawdown_pct" in pybroker_values:
+        summary["max_drawdown_pct"] = abs(float(pybroker_values["max_drawdown_pct"]))
     payload = _run_payload(
         run_id=run_id,
         mode="backtest",
@@ -447,7 +476,7 @@ def run_backtest_job(
                 "reasons": [],
             }
         },
-        pybroker_metrics=_metrics_payload(result),
+        pybroker_metrics=pybroker_metrics,
         bootstrap=_bootstrap_payload(result),
     )
     _write_run(context, payload, trades, result)
@@ -527,6 +556,12 @@ def _train_and_fold_trades(
         )
         parts.append(fold_trades)
         fold_summary = summary_metrics(fold_trades, initial_cash)
+        fold_pybroker = _metrics_payload(result)
+        fold_values = {row["name"]: row["value"] for row in fold_pybroker}
+        if "max_drawdown" in fold_values:
+            fold_summary["max_drawdown"] = abs(float(fold_values["max_drawdown"]))
+        if "max_drawdown_pct" in fold_values:
+            fold_summary["max_drawdown_pct"] = abs(float(fold_values["max_drawdown_pct"]))
         fold_metrics.append(
             {
                 "fold_id": fold["fold_id"],
@@ -534,7 +569,9 @@ def _train_and_fold_trades(
                 "end": fold["end"].isoformat(),
                 "trades": fold_summary["trades"],
                 "net_pnl": fold_summary["net_pnl"],
-                "pybroker": _metrics_payload(result),
+                "max_drawdown": fold_summary["max_drawdown"],
+                "max_drawdown_pct": fold_summary["max_drawdown_pct"],
+                "pybroker": fold_pybroker,
             }
         )
     all_trades = concat_trades(parts)
@@ -571,6 +608,7 @@ def run_optimize_job(
     configure_output(quiet=True)
     reset_registry()
     symbol_list = _symbols(symbols)
+    _apply_instrument_leverage(context, symbol_list)
     spec, models, panel, sizing_config = _spec(
         context,
         strategy,
@@ -622,11 +660,22 @@ def run_optimize_job(
     )
     if not all_trades.empty:
         all_trades["run_id"] = run_id
-    loss_limit = (
-        float(max_tolerable_loss)
-        if max_tolerable_loss is not None
-        else float(context.settings["validation"]["max_tolerable_loss"])
-    )
+    if max_tolerable_loss is not None:
+        loss_limit = float(max_tolerable_loss)
+    else:
+        validation_settings = context.settings["validation"]
+        loss_pct = validation_settings.get("max_tolerable_loss_pct")
+        if loss_pct is None:
+            loss_limit = float(validation_settings.get("max_tolerable_loss", 100.0))
+        else:
+            initial_cash = float(context.settings["sizing"]["initial_cash"])
+            loss_limit = initial_cash * float(loss_pct)
+    fold_drawdowns = [
+        float(metric["max_drawdown_pct"])
+        for metric in fold_metrics
+        if metric.get("max_drawdown_pct") is not None
+    ]
+    equity_drawdown_pct = max(fold_drawdowns) if fold_drawdowns else None
     validation = validate_trades(
         test_trades,
         panel.frame,
@@ -635,8 +684,14 @@ def run_optimize_job(
         settings=context.settings,
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
+        max_drawdown_pct=equity_drawdown_pct,
     )
     summary = summary_metrics(test_trades, float(context.settings["sizing"]["initial_cash"]))
+    if equity_drawdown_pct is not None:
+        summary["max_drawdown_pct"] = equity_drawdown_pct
+        summary["max_drawdown"] = (
+            float(context.settings["sizing"]["initial_cash"]) * equity_drawdown_pct / 100.0
+        )
     payload = _run_payload(
         run_id=run_id,
         mode="optimize",
@@ -695,6 +750,7 @@ def run_walkforward_job(
     configure_output(quiet=True)
     reset_registry()
     symbol_list = _symbols(symbols)
+    _apply_instrument_leverage(context, symbol_list)
     spec, models, panel, sizing_config = _spec(
         context,
         strategy,
@@ -738,6 +794,12 @@ def run_walkforward_job(
     if not trades.empty:
         trades["run_id"] = run_id
     summary = summary_metrics(trades, float(context.settings["sizing"]["initial_cash"]))
+    pybroker_metrics = _metrics_payload(result)
+    pybroker_values = {row["name"]: row["value"] for row in pybroker_metrics}
+    if "max_drawdown" in pybroker_values:
+        summary["max_drawdown"] = abs(float(pybroker_values["max_drawdown"]))
+    if "max_drawdown_pct" in pybroker_values:
+        summary["max_drawdown_pct"] = abs(float(pybroker_values["max_drawdown_pct"]))
     initial_cash = float(context.settings["sizing"]["initial_cash"])
     window_rows = []
     for window in walkforward_windows(
@@ -799,7 +861,7 @@ def run_walkforward_job(
             "windows": window_count,
             "train_fraction": window_train,
         },
-        pybroker_metrics=_metrics_payload(result),
+        pybroker_metrics=pybroker_metrics,
         bootstrap=_bootstrap_payload(result),
     )
     payload["walkforward"] = {

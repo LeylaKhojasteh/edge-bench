@@ -88,7 +88,7 @@ def _print_summary(payload: dict[str, Any], root: Path = PROJECT_ROOT) -> None:
 
 
 def _add_run_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--symbol", action="append", required=True, help="repeat for multi-symbol")
+    parser.add_argument("--symbol", required=True)
     parser.add_argument("--timeframe", required=True)
     parser.add_argument(
         "--strategy",
@@ -97,7 +97,7 @@ def _add_run_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--param", action="append", default=[], help="name=value, repeatable")
     parser.add_argument("--notional", type=float, help="legacy fixed-value sizing")
-    parser.add_argument("--size-mode", choices=["target_percent", "value", "amount"])
+    parser.add_argument("--size-mode", choices=["target_percent", "value", "amount", "lots"])
     parser.add_argument("--size-percent", type=float)
     parser.add_argument("--size-value", type=float)
     parser.add_argument("--size-amount", type=float)

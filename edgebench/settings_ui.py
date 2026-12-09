@@ -147,8 +147,8 @@ def render_settings(context: ResearchContext) -> None:
             with core[1]:
                 sizing_mode = st.selectbox(
                     "حالت حجم",
-                    ["target_percent", "value", "amount"],
-                    index=["target_percent", "value", "amount"].index(
+                    ["target_percent", "value", "amount", "lots"],
+                    index=["target_percent", "value", "amount", "lots"].index(
                         str(sizing.get("mode", "value"))
                     ),
                     key="settings_size_mode",
@@ -185,12 +185,13 @@ def render_settings(context: ResearchContext) -> None:
                         format="%.6f",
                         key="settings_size_amount",
                     )
-                max_loss = st.number_input(
-                    "حداکثر ضرر قابل تحمل",
+                max_loss_pct = st.number_input(
+                    "حداکثر ضرر قابل تحمل (% سرمایه)",
                     min_value=0.0,
-                    value=_number(validation.get("max_tolerable_loss", 2500.0), 2500.0),
-                    step=100.0,
-                    key="settings_max_loss",
+                    max_value=100.0,
+                    value=_number(validation.get("max_tolerable_loss_pct", 0.4), 0.4) * 100.0,
+                    step=1.0,
+                    key="settings_max_loss_pct",
                 )
                 take_profit = st.number_input(
                     "حد سود (%)",
@@ -579,7 +580,7 @@ def render_settings(context: ResearchContext) -> None:
             "max_single_day_share": float(max_day_share),
             "max_single_trade_profit_share": float(max_trade_share),
             "max_unexplained_gap_hours": float(max_gap),
-            "max_tolerable_loss": float(max_loss),
+            "max_tolerable_loss_pct": float(max_loss_pct) / 100.0,
             "cost_stress": {
                 "spread_multiplier": float(spread_mult),
                 "slippage_multiplier": float(slippage_mult),
