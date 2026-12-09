@@ -190,6 +190,54 @@ def _fmt(value: Any, digits: int = 2) -> str:
         return str(value)
 
 
+def _annual_metrics(
+    trades: pd.DataFrame,
+    *,
+    initial_cash: float,
+    test_start: Any,
+    test_end: Any,
+) -> dict[str, Any]:
+    start = pd.Timestamp(test_start)
+    end = pd.Timestamp(test_end)
+    if start.tzinfo is not None:
+        start = start.tz_convert(None)
+    if end.tzinfo is not None:
+        end = end.tz_convert(None)
+    start = start.normalize()
+    end = end.normalize()
+    years = max((end - start).days + 1, 1) / 365.25
+    if trades.empty:
+        return {
+            "annual_profit_pct": 0.0,
+            "annual_trades": 0.0,
+            "sharpe": None,
+            "sortino": None,
+            "calmar": None,
+            "years": years,
+        }
+    exit_times = (
+        pd.to_datetime(trades["exit_fill_time"], utc=True).dt.tz_convert(None).dt.normalize()
+    )
+    daily = trades.assign(_day=exit_times).groupby("_day")["net_pnl"].sum()
+    daily = daily.reindex(pd.date_range(start, end, freq="D"), fill_value=0.0)
+    returns = daily / initial_cash
+    mean = float(returns.mean())
+    std = float(returns.std(ddof=1)) if len(returns) > 1 else 0.0
+    downside = returns[returns < 0]
+    downside_std = float(downside.std(ddof=1)) if len(downside) > 1 else 0.0
+    sharpe = float(mean / std * np.sqrt(252.0)) if std > 0 else None
+    sortino = float(mean / downside_std * np.sqrt(252.0)) if downside_std > 0 else None
+    annual_profit_pct = float(trades["net_pnl"].sum()) / initial_cash / years * 100.0
+    return {
+        "annual_profit_pct": annual_profit_pct,
+        "annual_trades": float(len(trades)) / years,
+        "sharpe": sharpe,
+        "sortino": sortino,
+        "calmar": None,
+        "years": years,
+    }
+
+
 def decide(
     *,
     fold_rows: Sequence[Mapping[str, Any]],
@@ -199,6 +247,11 @@ def decide(
     settings: Mapping[str, Any],
     timeframe: str,
     max_tolerable_loss: float,
+    annual_profit_pct: float,
+    annual_trades: float,
+    sharpe: float | None,
+    sortino: float | None,
+    calmar: float | None,
 ) -> dict[str, Any]:
     rules = settings["validation"]
     min_trades = int(rules["min_trades_per_test_fold"])
@@ -210,6 +263,13 @@ def decide(
     minutes = TIMEFRAME_MINUTES.get(timeframe)
     timeframe_hours = 744.0 if minutes is None else minutes / 60.0
     effective_gap = max(max_gap, timeframe_hours * 1.5)
+    min_annual_profit = float(rules["min_annual_profit_pct"]) * 100.0
+    min_annual_trades = float(rules["min_annual_trades"])
+    min_sharpe = float(rules["min_sharpe"])
+    sortino_enabled = bool(rules.get("sortino_enabled", False))
+    min_sortino = float(rules.get("min_sortino", 1.5))
+    calmar_enabled = bool(rules.get("calmar_enabled", False))
+    min_calmar = float(rules.get("min_calmar", 1.0))
 
     sample_ok = all(int(row["trades"]) >= min_trades for row in fold_rows)
     positive_folds = sum(1 for row in fold_rows if row.get("positive"))
@@ -244,7 +304,16 @@ def decide(
         "pooled stressed expectancy > 0": stressed_ok,
         f"at least {min_positive} positive test folds": positive_folds >= min_positive,
         f"max equity drawdown <= {_fmt(max_tolerable_loss)} {model.currency}{loss_suffix}": loss_ok,
+        f"annual profit >= {_fmt(min_annual_profit, 1)}%": annual_profit_pct >= min_annual_profit,
+        f"annual trades >= {_fmt(min_annual_trades, 1)}": annual_trades >= min_annual_trades,
+        f"sharpe >= {_fmt(min_sharpe, 2)}": sharpe is not None and sharpe >= min_sharpe,
     }
+    if sortino_enabled:
+        economic[f"sortino >= {_fmt(min_sortino, 2)}"] = (
+            sortino is not None and sortino >= min_sortino
+        )
+    if calmar_enabled:
+        economic[f"calmar >= {_fmt(min_calmar, 2)}"] = calmar is not None and calmar >= min_calmar
     failed_admissibility = [name for name, passed in admissibility.items() if not passed]
     failed_economic = [name for name, passed in economic.items() if not passed]
 
@@ -271,6 +340,22 @@ def decide(
         )
     if stressed_ok is False:
         reasons.append("Pooled test expectancy is not positive under stressed costs.")
+    if annual_profit_pct < min_annual_profit:
+        reasons.append(
+            f"Annualized profit {_fmt(annual_profit_pct, 1)}% is below the "
+            f"{_fmt(min_annual_profit, 1)}% minimum."
+        )
+    if annual_trades < min_annual_trades:
+        reasons.append(
+            f"Annualized trades {_fmt(annual_trades, 1)} is below the "
+            f"{_fmt(min_annual_trades, 1)} minimum."
+        )
+    if sharpe is None or sharpe < min_sharpe:
+        reasons.append(f"Sharpe {_fmt(sharpe, 2)} is below the {_fmt(min_sharpe, 2)} minimum.")
+    if sortino_enabled and (sortino is None or sortino < min_sortino):
+        reasons.append(f"Sortino {_fmt(sortino, 2)} is below the {_fmt(min_sortino, 2)} minimum.")
+    if calmar_enabled and (calmar is None or calmar < min_calmar):
+        reasons.append(f"Calmar {_fmt(calmar, 2)} is below the {_fmt(min_calmar, 2)} minimum.")
     if positive_folds < min_positive:
         reasons.append(f"Only {positive_folds} of {len(fold_rows)} test folds are positive.")
     if not loss_ok:
@@ -297,11 +382,18 @@ def decide(
         "summary": summary,
         "reasons": reasons,
         "failed": [*failed_admissibility, *failed_economic],
-        "criteria": {**admissibility, **economic},
+        "criteria": {name: bool(passed) for name, passed in {**admissibility, **economic}.items()},
         "positive_folds": positive_folds,
         "test_folds": len(fold_rows),
         "max_tolerable_loss": max_tolerable_loss,
         "max_tolerable_loss_pct": loss_pct,
+        "performance": {
+            "annual_profit_pct": annual_profit_pct,
+            "annual_trades": annual_trades,
+            "sharpe": sharpe,
+            "sortino": sortino,
+            "calmar": calmar,
+        },
         "acceptance": {
             "min_trades_per_test_fold": min_trades,
             "min_positive_test_folds": min_positive,
@@ -348,6 +440,15 @@ def validate_trades(
         carry_multiplier=float(stress.get("carry_multiplier", 1.0)),
     )
     stressed_pooled = summary_metrics(stressed_trades, initial_cash)
+    performance = _annual_metrics(
+        test_trades,
+        initial_cash=initial_cash,
+        test_start=split["test_start"],
+        test_end=split["test_end"],
+    )
+    drawdown_pct = float(pooled.get("max_drawdown_pct") or 0.0)
+    if drawdown_pct > 0 and performance["annual_profit_pct"] is not None:
+        performance["calmar"] = performance["annual_profit_pct"] / drawdown_pct
     verdict = decide(
         fold_rows=fold_rows,
         pooled=pooled,
@@ -356,6 +457,11 @@ def validate_trades(
         settings=settings,
         timeframe=timeframe,
         max_tolerable_loss=max_tolerable_loss,
+        annual_profit_pct=float(performance["annual_profit_pct"]),
+        annual_trades=float(performance["annual_trades"]),
+        sharpe=performance["sharpe"],
+        sortino=performance["sortino"],
+        calmar=performance["calmar"],
     )
     return {
         "protocol": {

@@ -53,6 +53,13 @@
     "max_single_trade_profit_share": 0.5,
     "max_unexplained_gap_hours": 96.0,
     "max_tolerable_loss_pct": 0.4,
+    "min_annual_profit_pct": 0.1,
+    "min_annual_trades": 12.0,
+    "min_sharpe": 1.0,
+    "sortino_enabled": false,
+    "min_sortino": 1.5,
+    "calmar_enabled": false,
+    "min_calmar": 1.0,
     "cost_stress": {
       "spread_multiplier": 2.0,
       "slippage_multiplier": 2.0,

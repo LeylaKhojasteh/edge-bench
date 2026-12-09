@@ -452,6 +452,63 @@ def render_settings(context: ResearchContext) -> None:
                         key="settings_stress_carry",
                     )
 
+                st.markdown("**معیارهای سود و ریسک**")
+                return_cols = st.columns(3)
+                with return_cols[0]:
+                    min_annual_profit_pct = st.number_input(
+                        "حداقل سود سالانه (%)",
+                        min_value=0.0,
+                        value=_number(validation.get("min_annual_profit_pct", 0.1), 0.1) * 100.0,
+                        step=1.0,
+                        key="settings_min_annual_profit",
+                    )
+                with return_cols[1]:
+                    min_annual_trades = st.number_input(
+                        "حداقل معامله در سال",
+                        min_value=0.0,
+                        value=_number(validation.get("min_annual_trades", 12.0), 12.0),
+                        step=1.0,
+                        key="settings_min_annual_trades",
+                    )
+                with return_cols[2]:
+                    min_sharpe = st.number_input(
+                        "حداقل Sharpe",
+                        min_value=0.0,
+                        value=_number(validation.get("min_sharpe", 1.0), 1.0),
+                        step=0.1,
+                        key="settings_min_sharpe",
+                    )
+
+                optional_cols = st.columns(2)
+                with optional_cols[0]:
+                    sortino_enabled = st.checkbox(
+                        "فعال‌کردن معیار Sortino",
+                        value=bool(validation.get("sortino_enabled", False)),
+                        key="settings_sortino_enabled",
+                    )
+                    min_sortino = st.number_input(
+                        "حداقل Sortino",
+                        min_value=0.0,
+                        value=_number(validation.get("min_sortino", 1.5), 1.5),
+                        step=0.1,
+                        key="settings_min_sortino",
+                        disabled=not sortino_enabled,
+                    )
+                with optional_cols[1]:
+                    calmar_enabled = st.checkbox(
+                        "فعال‌کردن معیار Calmar",
+                        value=bool(validation.get("calmar_enabled", False)),
+                        key="settings_calmar_enabled",
+                    )
+                    min_calmar = st.number_input(
+                        "حداقل Calmar",
+                        min_value=0.0,
+                        value=_number(validation.get("min_calmar", 1.0), 1.0),
+                        step=0.1,
+                        key="settings_min_calmar",
+                        disabled=not calmar_enabled,
+                    )
+
             with st.expander(translate_text("بهینه‌سازی پیشرفته"), expanded=False):
                 opt_cols = st.columns(4)
                 with opt_cols[0]:
@@ -581,6 +638,13 @@ def render_settings(context: ResearchContext) -> None:
             "max_single_trade_profit_share": float(max_trade_share),
             "max_unexplained_gap_hours": float(max_gap),
             "max_tolerable_loss_pct": float(max_loss_pct) / 100.0,
+            "min_annual_profit_pct": float(min_annual_profit_pct) / 100.0,
+            "min_annual_trades": float(min_annual_trades),
+            "min_sharpe": float(min_sharpe),
+            "sortino_enabled": bool(sortino_enabled),
+            "min_sortino": float(min_sortino),
+            "calmar_enabled": bool(calmar_enabled),
+            "min_calmar": float(min_calmar),
             "cost_stress": {
                 "spread_multiplier": float(spread_mult),
                 "slippage_multiplier": float(slippage_mult),

@@ -127,6 +127,22 @@ def validate_settings(settings: Mapping[str, Any]) -> list[str]:
             errors.append("validation.max_tolerable_loss_pct must be between 0 and 1")
     except SettingsError as exc:
         errors.append(str(exc))
+    for name in (
+        "min_annual_profit_pct",
+        "min_annual_trades",
+        "min_sharpe",
+        "min_sortino",
+        "min_calmar",
+    ):
+        try:
+            value = _finite_number(validation.get(name), f"validation.{name}")
+            if value < 0:
+                errors.append(f"validation.{name} cannot be negative")
+        except SettingsError as exc:
+            errors.append(str(exc))
+    for name in ("sortino_enabled", "calmar_enabled"):
+        if not isinstance(validation.get(name), bool):
+            errors.append(f"validation.{name} must be a boolean")
     for name in ("min_train_trades", "trials", "windows"):
         value = optimize.get(name)
         if not isinstance(value, int) or value < 1:
