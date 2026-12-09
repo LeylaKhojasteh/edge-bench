@@ -427,6 +427,8 @@ def validate_trades(
     timeframe: str,
     max_tolerable_loss: float,
     max_drawdown_pct: float | None = None,
+    sharpe_override: float | None = None,
+    sortino_override: float | None = None,
 ) -> dict[str, Any]:
     stress = settings["validation"]["cost_stress"]
     initial_cash = float(settings["sizing"]["initial_cash"])
@@ -454,6 +456,10 @@ def validate_trades(
         test_start=split["test_start"],
         test_end=split["test_end"],
     )
+    if sharpe_override is not None:
+        performance["sharpe"] = float(sharpe_override)
+    if sortino_override is not None:
+        performance["sortino"] = float(sortino_override)
     drawdown_pct = float(pooled.get("max_drawdown_pct") or 0.0)
     if drawdown_pct > 0 and performance["annual_profit_pct"] is not None:
         performance["calmar"] = performance["annual_profit_pct"] / drawdown_pct

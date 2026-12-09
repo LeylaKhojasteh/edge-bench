@@ -92,6 +92,21 @@ section[data-testid="stSidebar"] [data-testid="stRadioOption"] p {
     font-size: 1.05rem !important;
     line-height: 1.4 !important;
 }
+section[data-testid="stSidebar"] p.eb-nav-text {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+}
+section[data-testid="stSidebar"] p.eb-nav-text .eb-icon {
+    order: -1;
+    margin: 0;
+}
+section[data-testid="stSidebar"] p.eb-nav-text .eb-label {
+    direction: rtl;
+    unicode-bidi: isolate;
+    text-align: right;
+}
 header [data-testid="stBaseButton-header"],
 [data-testid="stAppDeployButton"] {
     display: none !important;
@@ -100,8 +115,42 @@ h1, h2, h3, h4 { color: #E6EAF2 !important; letter-spacing: -0.02em; }
 p, label, .stMarkdown { color: #E6EAF2; }
 [data-testid="stCaptionContainer"] { color: #9AA4B2; }
 [data-testid="stWidgetLabel"] p { color: #9AA4B2; }
-label[data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"] {
+label[data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"],
+[data-testid="stTooltipIcon"] {
     display: none !important;
+}
+
+.preload-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 999999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5, 8, 16, 0.94);
+    backdrop-filter: blur(5px);
+}
+.preload-panel {
+    width: min(620px, 78vw);
+    border: 1px solid rgba(0,229,255,0.18);
+    border-radius: 16px;
+    padding: 24px;
+    background: rgba(255,255,255,0.045);
+}
+.preload-line {
+    height: 12px;
+    border-radius: 999px;
+    margin: 10px 0;
+    background: linear-gradient(90deg, rgba(0,229,255,0.08), rgba(168,85,247,0.18), rgba(0,229,255,0.08));
+    background-size: 220% 100%;
+    animation: preloadShimmer 1.25s ease-in-out infinite;
+}
+.preload-line.short { width: 38%; }
+.preload-line.medium { width: 64%; }
+.preload-line.tall { height: 34px; width: 100%; }
+@keyframes preloadShimmer {
+    0% { background-position: 0% 0%; }
+    100% { background-position: 220% 0%; }
 }
 
 @keyframes fadeInUp {
@@ -228,16 +277,6 @@ div[data-testid="stDataFrame"] iframe { width: 100% !important; }
     text-transform: uppercase;
     margin-bottom: 8px;
 }
-.workspace-status {
-    font-size: 1.05rem;
-    font-weight: 900;
-    letter-spacing: 0.06em;
-    margin-bottom: 10px;
-}
-.workspace-status.paper { color: #34D399; }
-.workspace-status.reject { color: #F87171; }
-.workspace-status.inconclusive { color: #FBBF24; }
-.workspace-status.unscored { color: #9AA4B2; }
 .workspace-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -327,6 +366,8 @@ def _rtl_css() -> str:
 .stApp .verdict { text-align: right; }
 .stApp .workspace { direction: rtl; text-align: right; }
 .stApp .workspace-grid { direction: rtl; }
+section[data-testid="stSidebar"] [data-testid="stRadioOption"] { direction: ltr; }
+section[data-testid="stSidebar"] [data-testid="stRadioOption"] p { direction: ltr; text-align: right; unicode-bidi: plaintext; }
 </style>
 """
 
@@ -495,18 +536,6 @@ def _stamp(value: Any) -> str:
         return html.escape(str(value))
 
 
-def _render_hero() -> None:
-    st.markdown(
-        """
-        <div class="hero">
-            <h1>📈 Edge Bench</h1>
-            <div class="tagline">PyBroker research · chronological test folds · cost-aware verdicts</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 def _render_verdict(payload: dict[str, Any]) -> None:
     verdict = _verdict(payload)
     status = _status(payload)
@@ -600,6 +629,41 @@ def _render_equity(run_id: str) -> None:
     )
 
 
+def _run_help(key: str) -> str:
+    texts = {
+        "trades": ("تعداد معاملات بسته‌شده", "Number of closed trades."),
+        "gross": ("سود/ضرر قبل از کسر هزینه‌ها", "Profit/loss before costs."),
+        "net": (
+            "سود/ضرر بعد از اسپرد، اسلیپیج، کمیسیون و هزینهٔ نگهداری",
+            "Profit/loss after spread, slippage, commission, and carry.",
+        ),
+        "pf": (
+            "سود ناخالص تقسیم بر ضرر ناخالص؛ بالای 1 یعنی سودده",
+            "Gross profit divided by gross loss; above 1 is profitable.",
+        ),
+        "costs": ("مجموع هزینه‌های معاملات", "Total trading costs."),
+        "expectancy": ("میانگین سود/ضرر خالص هر معامله", "Average net profit/loss per trade."),
+        "win": ("درصد معاملات سودده", "Share of profitable trades."),
+        "dd": ("بیشترین افت equity از سقف تا کف", "Largest equity peak-to-trough decline."),
+        "annual_profit": (
+            "سود خالص سالانه‌شده نسبت به سرمایه",
+            "Net profit annualized as a share of capital.",
+        ),
+        "annual_trades": ("میانگین تعداد معاملات در سال", "Average number of trades per year."),
+        "sharpe": (
+            "بازده تعدیل‌شده بر نوسان؛ سالانه‌شده با 252 روز",
+            "Return adjusted for volatility, annualized with 252 days.",
+        ),
+        "sortino": (
+            "بازده تعدیل‌شده فقط بر نوسان منفی",
+            "Return adjusted for downside volatility.",
+        ),
+        "calmar": ("سود سالانه تقسیم بر حداکثر افت", "Annual profit divided by maximum drawdown."),
+    }
+    fa, en = texts.get(key, ("", ""))
+    return fa if current_lang() == "fa" else en
+
+
 def _render_metrics(payload: dict[str, Any]) -> None:
     summary = payload.get("summary", {})
     currency = _currency(payload)
@@ -616,7 +680,10 @@ def _render_metrics(payload: dict[str, Any]) -> None:
     with second[0]:
         st.metric(f"Costs ({currency})", _formatter(summary.get("costs")))
     with second[1]:
-        st.metric(f"Expectancy ({currency})", _formatter(summary.get("expectancy")))
+        st.metric(
+            f"Expectancy ({currency})",
+            _formatter(summary.get("expectancy")),
+        )
     with second[2]:
         st.metric(
             "Win rate",
@@ -629,12 +696,14 @@ def _render_metrics(payload: dict[str, Any]) -> None:
 def _render_performance(payload: dict[str, Any]) -> None:
     verdict = _verdict(payload)
     performance = verdict.get("performance") or {}
-    if not performance:
+    criteria = verdict.get("criteria") or {}
+    if not performance and not criteria:
         return
     years = float(performance.get("years") or 0.0)
-    cols = st.columns(5)
-    index = 0
-    if years >= 1.0:
+    if performance:
+        cols = st.columns(5)
+        index = 0
+    if performance and years >= 1.0:
         with cols[index]:
             st.metric(
                 "Annual profit",
@@ -647,15 +716,15 @@ def _render_performance(payload: dict[str, Any]) -> None:
                 _formatter(performance.get("annual_trades"), 1),
             )
         index += 1
-    with cols[index]:
-        st.metric("Sharpe", _formatter(performance.get("sharpe"), 2))
-    index += 1
-    with cols[index]:
-        st.metric("Sortino", _formatter(performance.get("sortino"), 2))
-    index += 1
-    with cols[index]:
-        st.metric("Calmar", _formatter(performance.get("calmar"), 2))
-    criteria = verdict.get("criteria") or {}
+    if performance:
+        with cols[index]:
+            st.metric("Sharpe", _formatter(performance.get("sharpe"), 2))
+        index += 1
+        with cols[index]:
+            st.metric("Sortino", _formatter(performance.get("sortino"), 2))
+        index += 1
+        with cols[index]:
+            st.metric("Calmar", _formatter(performance.get("calmar"), 2))
     if criteria:
         with st.expander("Criteria", expanded=False):
             frame = pd.DataFrame(
@@ -809,6 +878,7 @@ def _walkforward_window_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "profit_factor": stats["profit_factor"],
                 "win_rate": stats["win_rate"],
                 "max_drawdown": stats["max_drawdown"],
+                "max_drawdown_pct": stats.get("max_drawdown_pct", 0.0),
                 "positive": stats["trades"] > 0 and stats["net_pnl"] > 0,
             }
         )
@@ -834,6 +904,7 @@ def _render_walkforward(payload: dict[str, Any]) -> None:
             "profit_factor",
             "win_rate",
             "max_drawdown",
+            "max_drawdown_pct",
         ]
     ].copy()
     display["win_rate"] = display["win_rate"].astype(float) * 100.0
@@ -851,6 +922,7 @@ def _render_walkforward(payload: dict[str, Any]) -> None:
         "PF",
         "Win rate",
         "Max DD",
+        "Max DD %",
     ]
     st.dataframe(
         display,
@@ -861,6 +933,7 @@ def _render_walkforward(payload: dict[str, Any]) -> None:
             "PF": st.column_config.NumberColumn(format="%.3f"),
             "Win rate": st.column_config.NumberColumn(format="%.1f%%"),
             "Max DD": st.column_config.NumberColumn(format="%.2f"),
+            "Max DD %": st.column_config.NumberColumn(format="%.2f%%"),
         },
         alt="Walkforward windows",
     )
@@ -1042,6 +1115,24 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
             _clone_to_new_run(run_id, "Walkforward")
     _render_metrics(payload)
     _render_performance(payload)
+    if current_lang() == "fa":
+        with st.expander("??????? ????????", expanded=False):
+            st.markdown(
+                "- **Gross P&L:** ???/??? ??? ?? ??? ????????\n"
+                "- **Net P&L:** ???/??? ??? ?? ?????? ???????? ??????? ? carry\n"
+                "- **Expectancy:** ??????? ???/??? ???? ?? ??????\n"
+                "- **Max DD:** ??????? ??? equity ?? ??? ?? ??\n"
+                "- **Sharpe / Sortino / Calmar:** ???????? ????? ????????? ?? ????"
+            )
+    else:
+        with st.expander("Glossary", expanded=False):
+            st.markdown(
+                "- **Gross P&L:** profit/loss before costs\n"
+                "- **Net P&L:** profit/loss after spread, slippage, commission, and carry\n"
+                "- **Expectancy:** average net profit/loss per trade\n"
+                "- **Max DD:** largest equity peak-to-trough decline\n"
+                "- **Sharpe / Sortino / Calmar:** risk-adjusted return measures"
+            )
 
     st.markdown('<div class="section-title">Equity and drawdown</div>', unsafe_allow_html=True)
     with st.container(key="split"):
@@ -1747,33 +1838,8 @@ def _render_runs() -> None:
     if not runs:
         st.info("No runs yet. Start with New run.")
         return
-    statuses = sorted({_row_status(row) for row in runs})
-    filter_cols = st.columns([1.5, 2.5])
-    with filter_cols[0]:
-        selected_status = st.multiselect("Decision", statuses, default=statuses)
-    filtered = [row for row in runs if _row_status(row) in selected_status]
-    if not filtered:
-        st.caption("No runs match this filter.")
-        return
-    display = pd.DataFrame(
-        {
-            "Name": [_row_label(row) for row in filtered],
-            "ID": [str(row.get("run_id", ""))[2:8] for row in filtered],
-            "Date": [str(row.get("created_at", ""))[:10] for row in filtered],
-            "Trades": [row.get("trades") for row in filtered],
-            "Net": [row.get("net_pnl") for row in filtered],
-            "Decision": [_row_status(row) for row in filtered],
-        }
-    )
-    st.dataframe(
-        display,
-        hide_index=True,
-        width="stretch",
-        column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
-        alt="Stored runs",
-    )
-    run_ids = [str(row["run_id"]) for row in filtered]
-    labels = {str(row["run_id"]): _row_label(row) for row in filtered}
+    run_ids = [str(row["run_id"]) for row in runs]
+    labels = {str(row["run_id"]): _row_label(row) for row in runs}
     selected = st.session_state.get("selected_run")
     index = run_ids.index(selected) if selected in run_ids else 0
     run_id = st.selectbox(
@@ -1784,12 +1850,102 @@ def _render_runs() -> None:
         format_func=lambda value: f"{labels.get(value, value)} / {value}",
     )
     st.session_state["selected_run"] = run_id
+
+    with st.expander("Find run", expanded=False):
+        statuses = sorted({_row_status(row) for row in runs})
+        search = st.text_input("Search runs", key="run_search")
+        selected_status = st.multiselect(
+            "Decision",
+            statuses,
+            default=statuses,
+            key="run_status_filter",
+        )
+        filtered = [
+            row
+            for row in runs
+            if _row_status(row) in selected_status
+            and (
+                not search
+                or search.lower() in _row_label(row).lower()
+                or search.lower() in str(row.get("run_id", "")).lower()
+            )
+        ]
+        if not filtered:
+            st.caption("No runs match this filter.")
+        else:
+            display = pd.DataFrame(
+                {
+                    "Name": [_row_label(row) for row in filtered],
+                    "ID": [str(row.get("run_id", ""))[2:8] for row in filtered],
+                    "Date": [str(row.get("created_at", ""))[:10] for row in filtered],
+                    "Trades": [row.get("trades") for row in filtered],
+                    "Net": [row.get("net_pnl") for row in filtered],
+                    "Decision": [translate_text(_row_status(row)) for row in filtered],
+                }
+            )
+            st.dataframe(
+                display,
+                hide_index=True,
+                width="stretch",
+                column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
+                alt="Stored runs",
+            )
+
     payload = _load_run(run_id)
     if payload:
         _render_run_detail(payload)
 
 
-def _render_strategies() -> None:
+def _render_strategy_runs(target: str, label: str) -> None:
+    runs = [row for row in _load_index() if str(row.get("verdict", "")) == target]
+    st.markdown(
+        f'<div class="section-title">{html.escape(label)}</div>',
+        unsafe_allow_html=True,
+    )
+    if not runs:
+        st.info(translate_text("No runs match this view."))
+        return
+    frame = pd.DataFrame(
+        {
+            "Strategy": [str(row.get("strategy", "")) for row in runs],
+            "Symbol": [str(row.get("symbol", "")) for row in runs],
+            "Timeframe": [str(row.get("timeframe", "")) for row in runs],
+            "Trades": [row.get("trades") for row in runs],
+            "Net": [row.get("net_pnl") for row in runs],
+            "Decision": [translate_text(_row_status(row)) for row in runs],
+        }
+    )
+    st.dataframe(
+        frame,
+        hide_index=True,
+        width="stretch",
+        column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
+        alt=label,
+    )
+    run_ids = [str(row["run_id"]) for row in runs]
+    run_by_id = {str(row["run_id"]): row for row in runs}
+    open_cols = st.columns([2, 1])
+    with open_cols[0]:
+        open_id = st.selectbox(
+            translate_text("Open run"),
+            run_ids,
+            key=f"strategy_open_{target}",
+            format_func=lambda value: (
+                f"{_row_label(run_by_id[value])} / {value}" if value in run_by_id else value
+            ),
+        )
+    with open_cols[1]:
+        if st.button(
+            translate_text("Open run"),
+            key=f"strategy_open_button_{target}",
+            width="stretch",
+        ):
+            st.session_state["selected_run"] = open_id
+            st.session_state["nav_target"] = NAV[2]
+            st.rerun()
+
+
+def _render_strategy_library() -> None:
     context = ResearchContext.load(PROJECT_ROOT)
     st.markdown('<div class="section-title">Strategy library</div>', unsafe_allow_html=True)
     rows = []
@@ -1809,17 +1965,32 @@ def _render_strategies() -> None:
         width="stretch",
         alt="Installed strategies",
     )
-    st.markdown("### افزودن استراتژی جدید")
-    st.markdown(
-        "برای اضافه‌کردن استراتژی، یک فایل پایتون می‌سازیم که دو چیز داشته باشد: "
-        "دیکشنری `STRATEGY` برای نام و پارامترها، و تابع `build` که `StrategySpec` "
-        "برمی‌گرداند. فایل را از همین صفحه ایمپورت می‌کنیم و در New run انتخاب می‌شود."
-    )
-    st.markdown(
-        "**قواعد مهم:** فقط از دادهٔ گذشته استفاده کن، ورود و خروج را روی کندل بسته تعریف کن، "
-        "هم‌زمان long و short باز نکن، و کد را فقط از منبع مورد اعتماد ایمپورت کن."
-    )
-    with st.expander("نمونهٔ کامل فایل استراتژی", expanded=False):
+    if current_lang() == "fa":
+        st.markdown("### افزودن استراتژی جدید")
+        st.markdown(
+            "برای اضافه‌کردن استراتژی، یک فایل پایتون می‌سازیم که دو چیز داشته باشد: "
+            "دیکشنری `STRATEGY` برای نام و پارامترها، و تابع `build` که `StrategySpec` "
+            "برمی‌گرداند. فایل را از همین صفحه ایمپورت می‌کنیم و در New run انتخاب می‌شود."
+        )
+        st.markdown(
+            "**قواعد مهم:** فقط از دادهٔ گذشته استفاده کن، ورود و خروج را روی کندل بسته تعریف کن، "
+            "هم‌زمان long و short باز نکن، و کد را فقط از منبع مورد اعتماد ایمپورت کن."
+        )
+    else:
+        st.markdown("### Add a new strategy")
+        st.markdown(
+            "A strategy is a Python file with a `STRATEGY` dictionary for its name and "
+            "parameters and a `build` function that returns a `StrategySpec`. Import it "
+            "on this page and select it in New run."
+        )
+        st.markdown(
+            "**Rules:** use past data only, define entries and exits on closed bars, never "
+            "hold long and short at the same time, and import code only from a source you trust."
+        )
+    with st.expander(
+        "نمونهٔ کامل فایل استراتژی" if current_lang() == "fa" else "Full strategy file example",
+        expanded=False,
+    ):
         st.code(STRATEGY_TEMPLATE, language="python")
     prompt = """You are writing a strategy plugin for the Edge Bench PyBroker research system.
 
@@ -1857,8 +2028,14 @@ Use the provided Edge Bench strategy_template.py as the structural reference.
 Implement the trading idea I describe next. Keep the code deterministic and self-contained.
 """
 
-    st.markdown("### پرامپت ساخت استراتژی با AI")
-    st.caption("برای کپی، روی آیکون کپی گوشهٔ کد بزنید.")
+    st.markdown(
+        "### پرامپت ساخت استراتژی با AI" if current_lang() == "fa" else "### AI strategy prompt"
+    )
+    st.caption(
+        "برای کپی، روی آیکون کپی گوشهٔ کد بزنید."
+        if current_lang() == "fa"
+        else "Click the copy icon in the corner of the code block."
+    )
     st.code(prompt, language="text")
     st.download_button(
         "Download template",
@@ -1893,6 +2070,25 @@ Implement the trading idea I describe next. Keep the code deterministic and self
                 st.write(f"- {error}")
 
 
+def _render_strategies() -> None:
+    view = st.segmented_control(
+        "Strategy view",
+        ["all", "candidates", "rejected"],
+        default="all",
+        format_func=lambda value: translate_text(
+            {"all": "All strategies", "candidates": "Candidates", "rejected": "Rejected"}[value]
+        ),
+        key="strategy_view_menu",
+        label_visibility="collapsed",
+    )
+    if view in (None, "all"):
+        _render_strategy_library()
+    elif view == "candidates":
+        _render_strategy_runs("PAPER-TEST", translate_text("Candidates"))
+    else:
+        _render_strategy_runs("REJECT", translate_text("Rejected"))
+
+
 def _render_data() -> None:
     st.markdown('<div class="section-title">Local data</div>', unsafe_allow_html=True)
     datasets = list_datasets()
@@ -1911,9 +2107,71 @@ def _render_data() -> None:
 
 def _inject_label_help() -> None:
     payload = json.dumps(help_labels(), ensure_ascii=False)
-    script = """
+    section_help = {
+        "Equity and drawdown": (
+            "منحنی equity و افت سرمایه در طول اجرا"
+            if current_lang() == "fa"
+            else "Equity curve and drawdown over the run."
+        ),
+        "Cost decomposition": (
+            "تفکیک هزینه‌ها به اسپرد، اسلیپیج، کمیسیون و هزینهٔ نگهداری"
+            if current_lang() == "fa"
+            else "Costs split into spread, slippage, commission, and carry."
+        ),
+        "Test folds": (
+            "فولدهای زمانی آزمون که verdict روی آن‌ها سنجیده می‌شود"
+            if current_lang() == "fa"
+            else "Chronological test folds used by the verdict."
+        ),
+        "Trade ledger": (
+            "فهرست کامل معاملات بسته‌شده"
+            if current_lang() == "fa"
+            else "Full list of closed trades."
+        ),
+        "Optimization": (
+            "خلاصهٔ جست‌وجوی Optuna و بهترین پارامترها"
+            if current_lang() == "fa"
+            else "Optuna search summary and best parameters."
+        ),
+        "Walkforward windows": (
+            "پنجره‌های آموزش و آزمون Walkforward"
+            if current_lang() == "fa"
+            else "Walkforward train and test windows."
+        ),
+        "PyBroker artifacts": (
+            "فایل‌های CSV خام خروجی PyBroker"
+            if current_lang() == "fa"
+            else "Raw PyBroker CSV artifacts."
+        ),
+        "Criteria": (
+            "معیارهای verdict و وضعیت عبور از هرکدام"
+            if current_lang() == "fa"
+            else "Verdict criteria and pass/fail state."
+        ),
+    }
+    sections = json.dumps(section_help, ensure_ascii=False)
+    metric_help = {
+        "Trades": _run_help("trades"),
+        "Gross P&L": _run_help("gross"),
+        "Net P&L": _run_help("net"),
+        "Profit Factor": _run_help("pf"),
+        "Costs": _run_help("costs"),
+        "Expectancy": _run_help("expectancy"),
+        "Win rate": _run_help("win"),
+        "Max drawdown": _run_help("dd"),
+        "Annual profit": _run_help("annual_profit"),
+        "Trades / year": _run_help("annual_trades"),
+        "Sharpe": _run_help("sharpe"),
+        "Sortino": _run_help("sortino"),
+        "Calmar": _run_help("calmar"),
+    }
+    metrics = json.dumps(metric_help, ensure_ascii=False)
+    script = (
+        """
 <script>
 const HELP = __HELP__;
+const SECTIONS = __SECTIONS__;
+const METRICS = __METRICS__;
 const doc = window.parent.document;
 function applyHelp() {
     doc.querySelectorAll('label[data-testid="stWidgetLabel"]').forEach((label) => {
@@ -1926,11 +2184,48 @@ function applyHelp() {
             icon.style.display = 'none';
         }
     });
+    doc.querySelectorAll('.section-title').forEach((title) => {
+        const text = (title.innerText || '').trim();
+        if (SECTIONS[text]) {
+            title.setAttribute('title', SECTIONS[text]);
+        }
+    });
+    doc.querySelectorAll('[data-testid="stMetricLabel"]').forEach((label) => {
+        const text = (label.innerText || '').trim();
+        const key = Object.keys(METRICS).find((name) => text.startsWith(name));
+        if (key) {
+            label.setAttribute('title', METRICS[key]);
+        }
+    });
+    doc.querySelectorAll('section[data-testid="stSidebar"] [data-testid="stRadioOption"] p').forEach((label) => {
+        if (label.dataset.ebIcon === '1') return;
+        const text = (label.innerText || '').trim();
+        const parts = text.split(/\s+/).filter(Boolean);
+        if (parts.length > 1) {
+            const icon = parts.shift();
+            label.innerHTML = `<span class="eb-icon">${icon}</span><span class="eb-label">${parts.join(' ')}</span>`;
+            label.classList.add('eb-nav-text');
+            label.dataset.ebIcon = '1';
+        }
+    });
 }
 applyHelp();
-setInterval(applyHelp, 1000);
+let ebPending = false;
+function ebSchedule() {
+    if (ebPending) return;
+    ebPending = true;
+    setTimeout(() => {
+        ebPending = false;
+        applyHelp();
+    }, 50);
+}
+const ebObserver = new MutationObserver(ebSchedule);
+ebObserver.observe(doc.body, { childList: true, subtree: true });
 </script>
 """.replace("__HELP__", payload)
+        .replace("__SECTIONS__", sections)
+        .replace("__METRICS__", metrics)
+    )
     st.iframe(script, height=1)
 
 
@@ -1960,23 +2255,10 @@ def main() -> None:
         datasets = list_datasets()
         candidates = sum(1 for row in runs if str(row.get("verdict", "")) == "PAPER-TEST")
         rejected = sum(1 for row in runs if str(row.get("verdict", "")) == "REJECT")
-        if runs:
-            latest = runs[0]
-            raw_status = str(latest.get("verdict", "UNSCORED"))
-            status_label = _row_status(latest)
-            status_class = {
-                "PAPER-TEST": "paper",
-                "REJECT": "reject",
-                "INCONCLUSIVE": "inconclusive",
-            }.get(raw_status, "unscored")
-        else:
-            status_label = translate_text("No runs")
-            status_class = "unscored"
         st.markdown(
             f"""
             <div class="workspace">
                 <div class="workspace-title">{html.escape(translate_text("Workspace"))}</div>
-                <div class="workspace-status {status_class}">{html.escape(status_label)}</div>
                 <div class="workspace-grid">
                     <div class="workspace-item">{html.escape(translate_text("Runs"))}<span class="workspace-value">{len(runs)}</span></div>
                     <div class="workspace-item">{html.escape(translate_text("Candidates"))}<span class="workspace-value">{candidates}</span></div>
@@ -1992,9 +2274,6 @@ def main() -> None:
         if st.button(translate_text("New run"), key="sidebar_new_run", width="stretch"):
             st.session_state["nav_target"] = NAV[1]
             st.rerun()
-        if st.button(translate_text("Settings"), key="sidebar_settings", width="stretch"):
-            st.session_state["nav_target"] = NAV[4]
-            st.rerun()
         if runs:
             latest_report = reports_dir() / f"{runs[0]['run_id']}.html"
             if latest_report.exists():
@@ -2006,19 +2285,36 @@ def main() -> None:
                     key="sidebar_latest_report",
                     width="stretch",
                 )
-    _render_hero()
-    if page == NAV[0]:
-        _render_dashboard()
-    elif page == NAV[1]:
-        _render_new_run()
-    elif page == NAV[2]:
-        _render_runs()
-    elif page == NAV[3]:
-        _render_data()
-    elif page == NAV[4]:
-        render_settings(ResearchContext.load(PROJECT_ROOT))
-    else:
-        _render_strategies()
+    preload = st.empty()
+    preload.markdown(
+        """
+        <div class="preload-overlay">
+            <div class="preload-panel">
+                <div class="preload-line short"></div>
+                <div class="preload-line medium"></div>
+                <div class="preload-line tall"></div>
+                <div class="preload-line"></div>
+                <div class="preload-line medium"></div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    try:
+        if page == NAV[0]:
+            _render_dashboard()
+        elif page == NAV[1]:
+            _render_new_run()
+        elif page == NAV[2]:
+            _render_runs()
+        elif page == NAV[3]:
+            _render_data()
+        elif page == NAV[4]:
+            render_settings(ResearchContext.load(PROJECT_ROOT))
+        else:
+            _render_strategies()
+    finally:
+        preload.empty()
     _inject_label_help()
 
 

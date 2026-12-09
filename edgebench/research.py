@@ -376,6 +376,23 @@ def _write_run(
     return directory
 
 
+def _weighted_fold_metric(fold_metrics: list[dict[str, Any]], name: str) -> float | None:
+    values: list[tuple[float, float]] = []
+    for metric in fold_metrics:
+        rows = {row.get("name"): row.get("value") for row in (metric.get("pybroker") or [])}
+        value = rows.get(name)
+        if value is None:
+            continue
+        weight = max(float(metric.get("trades") or 0), 0.0)
+        values.append((weight, float(value)))
+    if not values:
+        return None
+    total_weight = sum(weight for weight, _ in values)
+    if total_weight <= 0:
+        return sum(value for _, value in values) / len(values)
+    return sum(weight * value for weight, value in values) / total_weight
+
+
 def _apply_instrument_leverage(context: ResearchContext, symbols: list[str]) -> None:
     """Apply per-instrument leverage; mixed portfolios keep the configured value."""
 
@@ -451,6 +468,10 @@ def run_backtest_job(
         summary["max_drawdown"] = abs(float(pybroker_values["max_drawdown"]))
     if "max_drawdown_pct" in pybroker_values:
         summary["max_drawdown_pct"] = abs(float(pybroker_values["max_drawdown_pct"]))
+    if "sharpe" in pybroker_values:
+        summary["sharpe"] = float(pybroker_values["sharpe"])
+    if "sortino" in pybroker_values:
+        summary["sortino"] = float(pybroker_values["sortino"])
     payload = _run_payload(
         run_id=run_id,
         mode="backtest",
@@ -685,6 +706,8 @@ def run_optimize_job(
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
         max_drawdown_pct=equity_drawdown_pct,
+        sharpe_override=_weighted_fold_metric(fold_metrics, "sharpe"),
+        sortino_override=_weighted_fold_metric(fold_metrics, "sortino"),
     )
     summary = summary_metrics(test_trades, float(context.settings["sizing"]["initial_cash"]))
     if equity_drawdown_pct is not None:
@@ -801,6 +824,14 @@ def run_walkforward_job(
     if "max_drawdown_pct" in pybroker_values:
         summary["max_drawdown_pct"] = abs(float(pybroker_values["max_drawdown_pct"]))
     initial_cash = float(context.settings["sizing"]["initial_cash"])
+    portfolio = getattr(result, "portfolio", None)
+    if portfolio is not None and not portfolio.empty and "equity" in portfolio:
+        portfolio = portfolio.copy()
+        if "date" not in portfolio.columns:
+            portfolio = portfolio.reset_index()
+        portfolio["_date"] = pd.to_datetime(portfolio["date"], utc=True)
+    else:
+        portfolio = None
     window_rows = []
     for window in walkforward_windows(
         panel.frame,
@@ -812,6 +843,22 @@ def run_walkforward_job(
             & (pd.to_datetime(trades["fill_time"]) <= window["end"])
         ].copy()
         stats = summary_metrics(subset, initial_cash)
+        if portfolio is not None:
+            start = pd.Timestamp(window["start"])
+            end = pd.Timestamp(window["end"])
+            if start.tzinfo is None:
+                start = start.tz_localize("UTC")
+            if end.tzinfo is None:
+                end = end.tz_localize("UTC")
+            window_portfolio = portfolio[
+                (portfolio["_date"] >= start) & (portfolio["_date"] <= end)
+            ]
+            if not window_portfolio.empty:
+                equity = window_portfolio["equity"].astype(float)
+                drawdown = (equity.cummax() - equity).max()
+                peak = float(equity.cummax().max())
+                stats["max_drawdown"] = float(drawdown)
+                stats["max_drawdown_pct"] = float(drawdown) / peak * 100.0 if peak > 0 else 0.0
         window_rows.append(
             {
                 "window_id": window["window_id"],
@@ -829,6 +876,7 @@ def run_walkforward_job(
                 "profit_factor": stats["profit_factor"],
                 "win_rate": stats["win_rate"],
                 "max_drawdown": stats["max_drawdown"],
+                "max_drawdown_pct": stats.get("max_drawdown_pct", 0.0),
                 "positive": stats["trades"] > 0 and stats["net_pnl"] > 0,
             }
         )

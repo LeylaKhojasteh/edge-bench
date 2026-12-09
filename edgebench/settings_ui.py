@@ -97,6 +97,7 @@ def render_settings(context: ResearchContext) -> None:
     execution = settings.setdefault("execution", {})
     risk = execution.setdefault("risk", {})
     orders = execution.setdefault("orders", {})
+    margin_call = execution.setdefault("margin_call", {})
     capture = execution.setdefault("capture", {})
     sizing = settings.setdefault("sizing", {})
     validation = settings.setdefault("validation", {})
@@ -276,6 +277,36 @@ def render_settings(context: ResearchContext) -> None:
                         value=_number(execution.get("interest_rate", 0.0)),
                         step=0.01,
                         key="settings_interest",
+                    )
+                margin_cols = st.columns(2)
+                with margin_cols[0]:
+                    call_level = st.number_input(
+                        "سطح Margin Call (%)",
+                        min_value=0.0,
+                        value=_number(margin_call.get("call_level_pct", 100.0), 100.0),
+                        step=1.0,
+                        key="settings_call_level",
+                    )
+                with margin_cols[1]:
+                    stop_out_level = st.number_input(
+                        "سطح Stop Out (%)",
+                        min_value=0.0,
+                        value=_number(margin_call.get("stop_out_level_pct", 50.0), 50.0),
+                        step=1.0,
+                        key="settings_stop_out_level",
+                    )
+                round_cols = st.columns(2)
+                with round_cols[0]:
+                    round_fill_price = st.checkbox(
+                        "گرد کردن قیمت اجرا به سنت",
+                        value=bool(execution.get("round_fill_price", False)),
+                        key="settings_round_fill",
+                    )
+                with round_cols[1]:
+                    round_test_result = st.checkbox(
+                        "گرد کردن نتیجهٔ تست به سنت",
+                        value=bool(execution.get("round_test_result", False)),
+                        key="settings_round_test",
                     )
                 risk_cols = st.columns(2)
                 with risk_cols[0]:
@@ -599,6 +630,12 @@ def render_settings(context: ResearchContext) -> None:
             "max_short_positions": max_short,
             "leverage": float(leverage),
             "interest_rate": float(interest_rate),
+            "margin_call": {
+                "call_level_pct": float(call_level),
+                "stop_out_level_pct": float(stop_out_level),
+            },
+            "round_fill_price": bool(round_fill_price),
+            "round_test_result": bool(round_test_result),
             "rotation": bool(rotation),
             "worst_rank_held": int(worst_rank),
             "risk": {
