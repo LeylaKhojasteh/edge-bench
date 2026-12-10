@@ -5,15 +5,10 @@ This file is the first thing an AI agent must read in any project that uses this
 ## Read order
 
 1. `AGENTS.md` (this file)
-2. `STANDARD.md`
-3. `docs/FRONTEND.md`
-4. `docs/BACKEND.md`
-5. `docs/QUALITY.md`
-6. `docs/SECURITY.md`
-7. `docs/DESIGN.md`
-8. `docs/REFERENCES.md`
-9. `docs/DECISIONS.md`, if present
-10. `PRODUCT.md` or the project brief, if one exists
+2. `README.md` (product and setup overview)
+3. `STANDARD.md`, if present
+4. `docs/*.md`, if present
+5. `PRODUCT.md` or the project brief, if one exists
 
 If documents conflict, use this order of authority:
 

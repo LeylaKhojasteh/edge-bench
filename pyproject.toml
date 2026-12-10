@@ -1,7 +1,14 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "edge-bench"
 version = "0.3.1"
 description = "Local PyBroker research bench with explicit costs, walkforward, and guarded verdicts"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Leyla Khojasteh" }]
 requires-python = ">=3.11"
 dependencies = [
   "lib-pybroker>=2.0,<3",
@@ -14,6 +21,9 @@ dependencies = [
 
 [project.scripts]
 edgebench = "edgebench.cli:main"
+
+[project.urls]
+Repository = "https://github.com/LeylaKhojasteh/edge-bench"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
