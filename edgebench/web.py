@@ -60,12 +60,12 @@ AMBER = "#FBBF24"
 MUTED = "#9AA4B2"
 
 NAV = [
-    "🏠 Dashboard",
-    "🧪 New run",
-    "🧾 Runs",
-    "🗄️ Data",
-    "⚙️ تنظیمات",
-    "🧩 استراتژی‌ها",
+    "\U0001f3e0 Dashboard",
+    "\U0001f9ea New run",
+    "\U0001f9fe Runs",
+    "\U0001f5c4\ufe0f Data",
+    "\u2699\ufe0f Settings",
+    "\U0001f9e9 Strategies",
 ]
 
 
@@ -107,6 +107,17 @@ section[data-testid="stSidebar"] p.eb-nav-text .eb-label {
     unicode-bidi: isolate;
     text-align: right;
 }
+section[data-testid="stSidebar"] .stButton > button {
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
+section[data-testid="stSidebar"] .stButton > button p.eb-nav-text {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+    width: 100%;
+}
 header [data-testid="stBaseButton-header"],
 [data-testid="stAppDeployButton"] {
     display: none !important;
@@ -129,30 +140,107 @@ label[data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"],
     justify-content: center;
     background: rgba(5, 8, 16, 0.94);
     backdrop-filter: blur(5px);
+    opacity: 0;
+    visibility: hidden;
+    animation: preloadReveal 0.01s linear 0.3s forwards;
 }
 .preload-panel {
-    width: min(620px, 78vw);
-    border: 1px solid rgba(0,229,255,0.18);
-    border-radius: 16px;
-    padding: 24px;
-    background: rgba(255,255,255,0.045);
+    text-align: center;
+    direction: ltr;
 }
-.preload-line {
-    height: 12px;
-    border-radius: 999px;
-    margin: 10px 0;
-    background: linear-gradient(90deg, rgba(0,229,255,0.08), rgba(168,85,247,0.18), rgba(0,229,255,0.08));
-    background-size: 220% 100%;
-    animation: preloadShimmer 1.25s ease-in-out infinite;
+.preload-brand {
+    display: inline-block;
+    overflow: hidden;
+    white-space: nowrap;
+    border-right: 1px solid #00E5FF;
+    color: #E6EAF2;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    font-size: 1.05rem;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    direction: ltr;
+    width: 0;
+    animation: ebType 3.2s steps(12, end) infinite, ebCaret 0.8s step-end infinite;
 }
-.preload-line.short { width: 38%; }
-.preload-line.medium { width: 64%; }
-.preload-line.tall { height: 34px; width: 100%; }
-@keyframes preloadShimmer {
-    0% { background-position: 0% 0%; }
-    100% { background-position: 220% 0%; }
+@keyframes preloadReveal {
+    to { opacity: 1; visibility: visible; }
+}
+@keyframes ebType {
+    0% { width: 0; }
+    45% { width: 12ch; }
+    62% { width: 12ch; }
+    100% { width: 0; }
+}
+@keyframes ebCaret {
+    50% { border-color: transparent; }
 }
 
+.dash-decision {
+    border: 1px solid rgba(0,229,255,0.28);
+    border-radius: 20px;
+    padding: 22px 24px;
+    margin: 0.2rem 0 1rem;
+    background:
+        radial-gradient(circle at 85% 10%, rgba(168,85,247,0.20), transparent 38%),
+        linear-gradient(120deg, rgba(0,229,255,0.10), rgba(255,255,255,0.03));
+    box-shadow: 0 18px 44px rgba(0,0,0,0.22);
+}
+.dash-kicker {
+    color: #00E5FF;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+}
+.dash-title {
+    color: #F8FAFC;
+    font-size: clamp(1.45rem, 2.4vw, 2.15rem);
+    font-weight: 900;
+    line-height: 1.2;
+    margin-top: 8px;
+}
+.dash-sub { color: #9AA4B2; margin-top: 8px; line-height: 1.6; }
+.dash-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0.5rem 0 1rem; }
+.dash-stat {
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 14px;
+    padding: 12px 14px;
+    background: rgba(255,255,255,0.045);
+}
+.dash-stat b { display: block; color: #F8FAFC; font-size: 1.35rem; }
+.dash-stat span { color: #9AA4B2; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.funnel-row {
+    display: grid;
+    grid-template-columns: 130px 44px 1fr;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+    color: #E6EAF2;
+    font-size: 0.86rem;
+}
+.funnel-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.funnel-track { height: 9px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.funnel-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00E5FF, #A855F7); }
+.candidate-card {
+    border: 1px solid rgba(0,229,255,0.24);
+    border-radius: 16px;
+    padding: 15px;
+    background: rgba(255,255,255,0.045);
+    min-height: 178px;
+}
+.candidate-symbol { font-size: 1.15rem; font-weight: 900; color: #F8FAFC; }
+.candidate-symbol span { color: #00E5FF; font-size: 0.78rem; margin-left: 6px; }
+.candidate-strategy { color: #9AA4B2; font-size: 0.78rem; margin: 3px 0 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+.candidate-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.candidate-metrics b { display: block; color: #F8FAFC; font-size: 0.95rem; }
+.candidate-metrics span { color: #9AA4B2; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.candidate-period { color: #9AA4B2; font-size: 0.72rem; margin-top: 12px; }
+@media (max-width: 760px) {
+    .dash-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .funnel-row { grid-template-columns: 95px 34px 1fr; font-size: 0.78rem; }
+}
 @keyframes fadeInUp {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); }
@@ -175,6 +263,7 @@ label[data-testid="stWidgetLabel"] [data-testid="stTooltipIcon"],
 .hero .tagline { margin-top: 0.35rem; color: #9AA4B2; font-size: 0.98rem; }
 
 .brand {
+    padding-top: 10px;
     color: #E6EAF2;
     font-size: 1.05rem;
     font-weight: 900;
@@ -244,13 +333,126 @@ div[data-testid="stDataFrame"] iframe { width: 100% !important; }
     filter: brightness(1.12);
 }
 
+.st-key-nav_menu button {
+    justify-content: flex-start !important;
+    text-align: left !important;
+    direction: ltr !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    padding: 2px 6px !important;
+    min-height: 29px !important;
+    color: #E6EAF2 !important;
+    box-shadow: none !important;
+}
+.st-key-nav_menu button:hover {
+    background: rgba(255,255,255,0.06) !important;
+}
+.st-key-nav_menu button::before {
+    content: "";
+    width: 13px;
+    height: 13px;
+    flex: 0 0 13px;
+    border: 2px solid #9AA4B2;
+    border-radius: 50%;
+    margin-right: 8px;
+    box-sizing: border-box;
+}
+.st-key-nav_menu button[kind="primary"]::before {
+    border-color: #00E5FF;
+    background: #00E5FF;
+    box-shadow: inset 0 0 0 3px #070A12;
+}
+.st-key-nav_menu button p {
+    font-size: 0.92rem !important;
+    line-height: 1.25 !important;
+}
+.st-key-nav_menu button p.eb-nav-text {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+    width: 100%;
+}
+.st-key-nav_menu button p.eb-nav-text .eb-label {
+    direction: rtl;
+    unicode-bidi: isolate;
+    text-align: right;
+}
+header[data-testid="stHeader"] {
+    display: none !important;
+}
+section[data-testid="stSidebar"] > div {
+    padding-top: 0.35rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+    padding-top: 0 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+    overflow: hidden !important;
+}
+[data-testid="stSidebarUserContent"] {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+section[data-testid="stSidebar"] {
+    overflow: hidden !important;
+}
+[data-testid="stSidebarHeader"] {
+    display: none !important;
+}
+[data-testid="stSidebarUserContent"] {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+}
+.block-container {
+    padding-top: 1.2rem !important;
+}
+.st-key-score_metric [data-testid="stMetricValue"] {
+    font-size: 0.9rem !important;
+    font-weight: 700 !important;
+    line-height: 1.3 !important;
+}
 .verdict {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(230px, 0.75fr);
+    gap: 18px;
     border-radius: 16px;
     border: 1px solid rgba(0,229,255,0.28);
     background: rgba(255,255,255,0.06);
     padding: 16px 18px;
     margin: 0.2rem 0 0.9rem;
     animation: fadeInUp 0.4s ease-out;
+}
+.verdict-main { min-width: 0; }
+.verdict-checks {
+    border-left: 1px solid rgba(255,255,255,0.10);
+    padding-left: 16px;
+    min-width: 0;
+}
+.verdict-checks-title {
+    color: #9AA4B2;
+    font-size: 0.72rem;
+    letter-spacing: 0.10em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+}
+.verdict-checks ul { list-style: none; padding: 0; margin: 0; }
+.verdict-checks li {
+    display: flex;
+    gap: 7px;
+    align-items: flex-start;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    margin: 5px 0;
+    color: #CBD5E1;
+}
+.verdict-checks li.ok { color: #34D399; }
+.verdict-checks li.bad { color: #F87171; }
+@media (max-width: 800px) {
+    .verdict { grid-template-columns: 1fr; }
+    .verdict-checks { border-left: 0; border-top: 1px solid rgba(255,255,255,0.10); padding: 12px 0 0; }
 }
 .verdict .eyebrow { color: #9AA4B2; font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; }
 .verdict .status { font-size: 1.65rem; font-weight: 900; letter-spacing: 0.06em; margin: 2px 0 6px; }
@@ -263,12 +465,11 @@ div[data-testid="stDataFrame"] iframe { width: 100% !important; }
 .verdict.unscored .status { color: #9AA4B2; }
 
 .workspace {
-    margin-top: 22px;
-    padding: 12px;
-    border: 1px solid rgba(0,229,255,0.28);
-    border-radius: 16px;
-    background: rgba(255,255,255,0.06);
-    box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    margin-top: 4px;
+    padding: 5px 6px;
+    border: 1px solid rgba(0,229,255,0.18);
+    border-radius: 12px;
+    background: rgba(255,255,255,0.04);
 }
 .workspace-title {
     color: #9AA4B2;
@@ -279,17 +480,26 @@ div[data-testid="stDataFrame"] iframe { width: 100% !important; }
 }
 .workspace-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    direction: ltr;
+    text-align: center;
 }
-.workspace-item { color: #9AA4B2; font-size: 0.72rem; }
+.workspace-item {
+    color: #9AA4B2;
+    font-size: 0.62rem;
+    white-space: nowrap;
+    text-align: center;
+    direction: rtl;
+    unicode-bidi: plaintext;
+}
 .workspace-value {
     display: block;
     color: #E6EAF2;
-    font-size: 1.05rem;
+    font-size: 0.88rem;
     font-weight: 800;
+    text-align: center;
 }
-.workspace-meta {
     margin-top: 10px;
     padding-top: 8px;
     border-top: 1px solid rgba(154,164,178,0.18);
@@ -363,9 +573,54 @@ def _rtl_css() -> str:
 }
 .stApp .hero,
 .stApp .symbol-banner,
-.stApp .verdict { text-align: right; }
+.stApp .st-key-nav_menu button {
+    justify-content: flex-start !important;
+    text-align: left !important;
+    direction: ltr !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    padding: 2px 6px !important;
+    min-height: 29px !important;
+    color: #E6EAF2 !important;
+    box-shadow: none !important;
+}
+.st-key-nav_menu button:hover {
+    background: rgba(255,255,255,0.06) !important;
+}
+.st-key-nav_menu button::before {
+    content: "";
+    width: 13px;
+    height: 13px;
+    flex: 0 0 13px;
+    border: 2px solid #9AA4B2;
+    border-radius: 50%;
+    margin-right: 8px;
+    box-sizing: border-box;
+}
+.st-key-nav_menu button[kind="primary"]::before {
+    border-color: #00E5FF;
+    background: #00E5FF;
+    box-shadow: inset 0 0 0 3px #070A12;
+}
+.st-key-nav_menu button p {
+    font-size: 0.92rem !important;
+    line-height: 1.25 !important;
+}
+.st-key-nav_menu button p.eb-nav-text {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+    width: 100%;
+}
+.st-key-nav_menu button p.eb-nav-text .eb-label {
+    direction: rtl;
+    unicode-bidi: isolate;
+    text-align: right;
+}
+.verdict { text-align: right; }
 .stApp .workspace { direction: rtl; text-align: right; }
-.stApp .workspace-grid { direction: rtl; }
 section[data-testid="stSidebar"] [data-testid="stRadioOption"] { direction: ltr; }
 section[data-testid="stSidebar"] [data-testid="stRadioOption"] p { direction: ltr; text-align: right; unicode-bidi: plaintext; }
 </style>
@@ -541,12 +796,28 @@ def _render_verdict(payload: dict[str, Any]) -> None:
     status = _status(payload)
     label = _status_label(payload)
     summary = html.escape(_verdict_summary(payload))
+    criteria = verdict.get("criteria") or {}
+    checks = "".join(
+        f'<li class="{"ok" if passed else "bad"}">{"✓" if passed else "✗"} '
+        f"<span>{html.escape(name)}</span></li>"
+        for name, passed in criteria.items()
+    )
+    checks_html = (
+        f'<div class="verdict-checks"><div class="verdict-checks-title">'
+        f"{'معیارها' if current_lang() == 'fa' else 'Checks'}</div>"
+        f"<ul>{checks}</ul></div>"
+        if checks
+        else ""
+    )
     st.markdown(
         f"""
         <div class="verdict {_status_class(status)}">
-            <div class="eyebrow">Decision</div>
-            {_badge(label)}
-            <p>{summary}</p>
+            <div class="verdict-main">
+                <div class="eyebrow">Decision</div>
+                {_badge(label)}
+                <p>{summary}</p>
+            </div>
+            {checks_html}
         </div>
         """,
         unsafe_allow_html=True,
@@ -696,8 +967,7 @@ def _render_metrics(payload: dict[str, Any]) -> None:
 def _render_performance(payload: dict[str, Any]) -> None:
     verdict = _verdict(payload)
     performance = verdict.get("performance") or {}
-    criteria = verdict.get("criteria") or {}
-    if not performance and not criteria:
+    if not performance:
         return
     years = float(performance.get("years") or 0.0)
     if performance:
@@ -725,18 +995,6 @@ def _render_performance(payload: dict[str, Any]) -> None:
         index += 1
         with cols[index]:
             st.metric("Calmar", _formatter(performance.get("calmar"), 2))
-    if criteria:
-        with st.expander("Criteria", expanded=False):
-            frame = pd.DataFrame(
-                [{"Criterion": name, "Passed": bool(passed)} for name, passed in criteria.items()]
-            )
-            st.dataframe(
-                frame,
-                hide_index=True,
-                width="stretch",
-                column_config={"Passed": st.column_config.CheckboxColumn("Passed")},
-                alt="Verdict criteria",
-            )
 
 
 def _render_costs(payload: dict[str, Any]) -> None:
@@ -1045,7 +1303,8 @@ def _render_optimization(payload: dict[str, Any]) -> None:
             f"{_formatter((optimization.get('train_fraction') or 0) * 100, 0)}%",
         )
     with cols[4]:
-        st.metric("Score", str(optimization.get("score", "")))
+        with st.container(key="score_metric"):
+            st.metric("Score", str(optimization.get("score", "")))
     with cols[5]:
         st.metric("Windows", _formatter(optimization.get("windows"), 0))
     st.caption(
@@ -1114,26 +1373,20 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
         ):
             _clone_to_new_run(run_id, "Walkforward")
     _render_metrics(payload)
+    if payload.get("mode") == "optimize":
+        st.caption(
+            "??? ??????? ????? ??????? ????? ???? ?? ????? ?? ?????? ????????? ?????? ????? ????? ?? ????? ???? ???? ???."
+            if current_lang() == "fa"
+            else "These cards are out-of-sample test folds with the best parameters; the training period is excluded."
+        )
     _render_performance(payload)
-    if current_lang() == "fa":
-        with st.expander("??????? ????????", expanded=False):
-            st.markdown(
-                "- **Gross P&L:** ???/??? ??? ?? ??? ????????\n"
-                "- **Net P&L:** ???/??? ??? ?? ?????? ???????? ??????? ? carry\n"
-                "- **Expectancy:** ??????? ???/??? ???? ?? ??????\n"
-                "- **Max DD:** ??????? ??? equity ?? ??? ?? ??\n"
-                "- **Sharpe / Sortino / Calmar:** ???????? ????? ????????? ?? ????"
-            )
-    else:
-        with st.expander("Glossary", expanded=False):
-            st.markdown(
-                "- **Gross P&L:** profit/loss before costs\n"
-                "- **Net P&L:** profit/loss after spread, slippage, commission, and carry\n"
-                "- **Expectancy:** average net profit/loss per trade\n"
-                "- **Max DD:** largest equity peak-to-trough decline\n"
-                "- **Sharpe / Sortino / Calmar:** risk-adjusted return measures"
-            )
 
+    if payload.get("mode") == "optimize":
+        st.caption(
+            "?????? equity ? ???? ??????? ???? ????? ????? ? ??????? ????? ???? ???????? ???? ??? ??????? ????? ?? ???? ???????."
+            if current_lang() == "fa"
+            else "The equity chart and trade ledger include training and test folds; the cards above are test-only."
+        )
     st.markdown('<div class="section-title">Equity and drawdown</div>', unsafe_allow_html=True)
     with st.container(key="split"):
         left, right = st.columns([1.65, 1])
@@ -1165,60 +1418,145 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
 
 def _render_dashboard() -> None:
     runs = _load_index()
-    if not runs:
-        st.info("No runs yet. Start with New run to execute a PyBroker backtest.")
-        return
-    latest_row = runs[0]
-    payload = _load_run(str(latest_row["run_id"]))
-    if payload is None:
-        st.warning("The latest run index entry is missing its run.json.")
-        return
-    summary = payload.get("summary", {})
+    records: list[dict[str, Any]] = []
+    for row in runs:
+        payload = _load_run(str(row.get("run_id", "")))
+        if payload is None:
+            continue
+        summary = payload.get("summary") or {}
+        verdict = _verdict(payload)
+        performance = verdict.get("performance") or {}
+        settings = payload.get("settings") or {}
+        sizing = settings.get("sizing") or payload.get("sizing") or {}
+        initial_cash = float(sizing.get("initial_cash", 1000.0) or 1000.0)
+        net_pct = float(summary.get("net_pnl") or 0.0) / initial_cash * 100.0
+        annual = performance.get("annual_profit_pct")
+        records.append(
+            {
+                "run_id": str(row.get("run_id", "")),
+                "symbol": str(payload.get("symbol", "")),
+                "timeframe": str(payload.get("timeframe", "")),
+                "strategy": str(payload.get("strategy", "")),
+                "start": str(payload.get("start", ""))[:10],
+                "end": str(payload.get("end", ""))[:10],
+                "trades": summary.get("trades"),
+                "net_pct": net_pct,
+                "annual": float(annual) if annual is not None else net_pct,
+                "annual_label": "Annual" if annual is not None else "Return",
+                "dd": summary.get("max_drawdown_pct"),
+                "pf": summary.get("profit_factor"),
+                "verdict": str(verdict.get("status") or row.get("verdict") or "UNSCORED"),
+                "status": _row_status(row),
+            }
+        )
+
+    candidates = [row for row in records if row["verdict"] == "PAPER-TEST"]
+    rejected = [row for row in records if row["verdict"] == "REJECT"]
+    needs_data = [row for row in records if row["verdict"] == "INCONCLUSIVE"]
+
+    if current_lang() == "fa":
+        decision_title = f"{len(candidates)} کاندید آمادهٔ paper test"
+        decision_sub = (
+            f"از {len(records)} اجرا، {len(rejected)} ایده رد شده و "
+            f"{len(needs_data)} ایده هنوز داده یا شواهد کافی ندارد."
+        )
+    else:
+        decision_title = f"{len(candidates)} candidate(s) ready for paper test"
+        decision_sub = (
+            f"Across {len(records)} runs, {len(rejected)} ideas were rejected and "
+            f"{len(needs_data)} still need more evidence."
+        )
     st.markdown(
         f"""
-        <div class="symbol-banner">
-            <div class="label">Latest research run</div>
-            <div class="value">{html.escape(str(payload.get("symbol", "")))} · {html.escape(str(payload.get("timeframe", "")))}</div>
-            <div class="sub">{html.escape(str(payload.get("strategy", "")))} · {html.escape(str(payload.get("mode", "")))} · {_formatter(summary.get("trades"), 0)} trades · net {_formatter(summary.get("net_pnl"))}</div>
+        <div class="dash-decision">
+            <div class="dash-title">{decision_title}</div>
+            <div class="dash-sub">{decision_sub}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    cols = st.columns(4)
-    with cols[0]:
-        st.metric("Stored runs", _formatter(len(runs), 0))
-    with cols[1]:
-        st.metric("Latest trades", _formatter(summary.get("trades"), 0))
-    with cols[2]:
-        st.metric("Latest net", _formatter(summary.get("net_pnl")))
-    with cols[3]:
-        st.metric("Decision", _status_label(payload))
+    if st.button(
+        translate_text("New run"),
+        key="dashboard_new_run",
+        type="primary",
+        width="stretch",
+    ):
+        st.session_state["nav_target"] = NAV[1]
+        st.rerun()
 
-    st.markdown('<div class="section-title">Latest equity</div>', unsafe_allow_html=True)
-    with st.container(key="split"):
-        left, right = st.columns([1.65, 1])
-        with left:
-            with st.container(key="equity_card"):
-                _render_equity(str(payload["run_id"]))
-        with right:
-            st.markdown('<div class="section-title">Recent runs</div>', unsafe_allow_html=True)
-            recent = pd.DataFrame(
-                {
-                    "Name": [_row_label(row) for row in runs[:8]],
-                    "ID": [str(row.get("run_id", ""))[2:8] for row in runs[:8]],
-                    "Trades": [row.get("trades") for row in runs[:8]],
-                    "Net": [row.get("net_pnl") for row in runs[:8]],
-                    "Decision": [_row_status(row) for row in runs[:8]],
-                }
-            )
-            st.dataframe(
-                recent,
-                hide_index=True,
-                width="stretch",
-                column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
-                alt="Recent research runs",
-            )
-            st.markdown('<div class="section-title">Stored data</div>', unsafe_allow_html=True)
+    stats = [
+        (translate_text("Runs"), len(records)),
+        (translate_text("Candidates"), len(candidates)),
+        (translate_text("Rejected"), len(rejected)),
+        (translate_text("Needs more data"), len(needs_data)),
+    ]
+    st.markdown(
+        '<div class="dash-stats">'
+        + "".join(
+            f'<div class="dash-stat"><b>{value}</b><span>{html.escape(label)}</span></div>'
+            for label, value in stats
+        )
+        + "</div>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown(
+        f'<div class="section-title">{translate_text("Candidate spotlight")}</div>',
+        unsafe_allow_html=True,
+    )
+    if candidates:
+        top = sorted(candidates, key=lambda row: row["annual"], reverse=True)[:3]
+        card_cols = st.columns(len(top))
+        for index, row in enumerate(top):
+            with card_cols[index]:
+                with st.container(border=True):
+                    st.markdown(
+                        f"""
+                        <div class="candidate-card">
+                            <div class="candidate-symbol">{html.escape(row["symbol"])} <span>{html.escape(row["timeframe"])}</span></div>
+                            <div class="candidate-strategy">{html.escape(row["strategy"])}</div>
+                            <div class="candidate-metrics">
+                                <div><b>{_formatter(row["annual"])}%</b><span>{row["annual_label"]}</span></div>
+                                <div><b>{_formatter(row["dd"])}%</b><span>Max DD</span></div>
+                                <div><b>{_formatter(row["pf"], 2)}</b><span>PF</span></div>
+                            </div>
+                            <div class="candidate-period">{html.escape(row["start"])} to {html.escape(row["end"])} · {_formatter(row["trades"], 0)} trades</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    if st.button(
+                        translate_text("Open run"),
+                        key=f"dashboard_open_{row['run_id']}",
+                        width="stretch",
+                    ):
+                        st.session_state["selected_run"] = row["run_id"]
+                        st.session_state["nav_target"] = NAV[2]
+                        st.rerun()
+    else:
+        st.caption(
+            "هنوز کاندید تأییدشده‌ای وجود ندارد. یک Optimize جدید اجرا کن."
+            if current_lang() == "fa"
+            else "No confirmed candidate yet. Start a new Optimize run."
+        )
+
+    st.markdown(
+        f'<div class="section-title">{translate_text("Research pipeline")}</div>',
+        unsafe_allow_html=True,
+    )
+    total = max(len(records), 1)
+    funnel = [
+        (translate_text("Runs"), len(records)),
+        (translate_text("Candidates"), len(candidates)),
+        (translate_text("Rejected"), len(rejected)),
+        (translate_text("Needs more data"), len(needs_data)),
+    ]
+    funnel_html = "".join(
+        f'<div class="funnel-row"><span>{html.escape(label)}</span><b>{value}</b>'
+        f'<div class="funnel-track"><div class="funnel-fill" style="width:{value / total * 100:.1f}%"></div></div></div>'
+        for label, value in funnel
+    )
+    st.markdown(funnel_html, unsafe_allow_html=True)
 
 
 def _bounds(symbols: tuple[str, ...], timeframe: str) -> tuple[dt.date, dt.date]:
@@ -1828,6 +2166,7 @@ def _render_new_run() -> None:
             )
         st.session_state["selected_run"] = run_id
         st.session_state["nav_target"] = NAV[2]
+        st.session_state["skip_preload_once"] = True
         st.rerun()
     except Exception as exc:  # noqa: BLE001 - the UI must show the actual failure
         st.error(f"Run failed: {type(exc).__name__}: {exc}")
@@ -1836,63 +2175,92 @@ def _render_new_run() -> None:
 def _render_runs() -> None:
     runs = _load_index()
     if not runs:
+        st.markdown(
+            '<div class="section-title">{}</div>'.format(translate_text("Runs")),
+            unsafe_allow_html=True,
+        )
         st.info("No runs yet. Start with New run.")
         return
+
+    st.markdown(
+        '<div class="section-title">{}</div>'.format(translate_text("Runs")), unsafe_allow_html=True
+    )
     run_ids = [str(row["run_id"]) for row in runs]
     labels = {str(row["run_id"]): _row_label(row) for row in runs}
-    selected = st.session_state.get("selected_run")
-    index = run_ids.index(selected) if selected in run_ids else 0
-    run_id = st.selectbox(
-        "Open run",
-        run_ids,
-        index=index,
-        key="run_selector",
-        format_func=lambda value: f"{labels.get(value, value)} / {value}",
-    )
-    st.session_state["selected_run"] = run_id
 
-    with st.expander("Find run", expanded=False):
-        statuses = sorted({_row_status(row) for row in runs})
-        search = st.text_input("Search runs", key="run_search")
-        selected_status = st.multiselect(
-            "Decision",
-            statuses,
-            default=statuses,
-            key="run_status_filter",
+    with st.container(border=True):
+        st.markdown(f"**{translate_text('Open run')}**")
+        selected = st.session_state.get("selected_run")
+        index = run_ids.index(selected) if selected in run_ids else 0
+        run_id = st.selectbox(
+            translate_text("Open run"),
+            run_ids,
+            index=index,
+            key="run_selector",
+            format_func=lambda value: f"{labels.get(value, value)} / {value}",
+            label_visibility="collapsed",
         )
-        filtered = [
-            row
-            for row in runs
-            if _row_status(row) in selected_status
-            and (
-                not search
-                or search.lower() in _row_label(row).lower()
-                or search.lower() in str(row.get("run_id", "")).lower()
-            )
-        ]
-        if not filtered:
-            st.caption("No runs match this filter.")
-        else:
-            display = pd.DataFrame(
-                {
-                    "Name": [_row_label(row) for row in filtered],
-                    "ID": [str(row.get("run_id", ""))[2:8] for row in filtered],
-                    "Date": [str(row.get("created_at", ""))[:10] for row in filtered],
-                    "Trades": [row.get("trades") for row in filtered],
-                    "Net": [row.get("net_pnl") for row in filtered],
-                    "Decision": [translate_text(_row_status(row)) for row in filtered],
-                }
-            )
-            st.dataframe(
-                display,
-                hide_index=True,
+        st.session_state["selected_run"] = run_id
+
+    with st.container(border=True):
+        st.markdown(f"**{translate_text('Find run')}**")
+        show_cols = st.columns([1, 3])
+        with show_cols[0]:
+            if st.button(
+                translate_text(
+                    "Hide filters" if st.session_state.get("show_find_run") else "Show filters"
+                ),
+                key="toggle_find_run",
                 width="stretch",
-                column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
-                alt="Stored runs",
+            ):
+                st.session_state["show_find_run"] = not st.session_state.get("show_find_run", False)
+                st.rerun()
+        if st.session_state.get("show_find_run", False):
+            statuses = sorted({_row_status(row) for row in runs})
+            search = st.text_input("Search runs", key="run_search")
+            selected_status = st.multiselect(
+                "Decision",
+                statuses,
+                default=statuses,
+                key="run_status_filter",
             )
+            filtered = [
+                row
+                for row in runs
+                if _row_status(row) in selected_status
+                and (
+                    not search
+                    or search.lower() in _row_label(row).lower()
+                    or search.lower() in str(row.get("run_id", "")).lower()
+                )
+            ]
+            if not filtered:
+                st.caption("No runs match this filter.")
+            else:
+                display = pd.DataFrame(
+                    {
+                        "Name": [_row_label(row) for row in filtered],
+                        "ID": [str(row.get("run_id", ""))[2:8] for row in filtered],
+                        "Date": [str(row.get("created_at", ""))[:10] for row in filtered],
+                        "Trades": [row.get("trades") for row in filtered],
+                        "Net": [row.get("net_pnl") for row in filtered],
+                        "Decision": [translate_text(_row_status(row)) for row in filtered],
+                    }
+                )
+                st.dataframe(
+                    display,
+                    hide_index=True,
+                    width="stretch",
+                    column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
+                    alt="Stored runs",
+                )
 
     payload = _load_run(run_id)
     if payload:
+        st.markdown(
+            '<div class="section-title">{}</div>'.format(translate_text("Run detail")),
+            unsafe_allow_html=True,
+        )
         _render_run_detail(payload)
 
 
@@ -2089,19 +2457,97 @@ def _render_strategies() -> None:
         _render_strategy_runs("REJECT", translate_text("Rejected"))
 
 
+def _dataset_health(path: str) -> dict[str, Any]:
+    try:
+        frame = pd.read_parquet(path)
+    except Exception as exc:  # noqa: BLE001 - surface the actual file problem
+        return {
+            "status": "?",
+            "issues": f"{type(exc).__name__}: {exc}",
+            "from": "",
+            "to": "",
+            "rows": 0,
+        }
+    required = {"timestamp", "open", "high", "low", "close"}
+    missing = required.difference(frame.columns)
+    if missing:
+        return {
+            "status": "?",
+            "issues": "missing: " + ", ".join(sorted(missing)),
+            "from": "",
+            "to": "",
+            "rows": len(frame),
+        }
+    issues: list[str] = []
+    timestamps = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+    if timestamps.isna().any():
+        issues.append(f"{int(timestamps.isna().sum())} invalid timestamps")
+    if not timestamps.is_monotonic_increasing:
+        issues.append("timestamps not sorted")
+    duplicates = int(timestamps.duplicated().sum())
+    if duplicates:
+        issues.append(f"{duplicates} duplicate timestamps")
+    ohlc = frame[["open", "high", "low", "close"]].apply(pd.to_numeric, errors="coerce")
+    if ohlc.isna().any().any():
+        issues.append("NaN prices")
+    if (ohlc <= 0).any().any():
+        issues.append("non-positive prices")
+    if (ohlc["high"] < ohlc["low"]).any():
+        issues.append("high below low")
+    if (ohlc["high"] < ohlc[["open", "close"]].max(axis=1)).any():
+        issues.append("high below open/close")
+    if (ohlc["low"] > ohlc[["open", "close"]].min(axis=1)).any():
+        issues.append("low above open/close")
+    return {
+        "status": "?" if not issues else "?",
+        "issues": "; ".join(issues),
+        "from": str(timestamps.min()) if not timestamps.empty else "",
+        "to": str(timestamps.max()) if not timestamps.empty else "",
+        "rows": len(frame),
+    }
+
+
 def _render_data() -> None:
-    st.markdown('<div class="section-title">Local data</div>', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="section-title">{translate_text("Local data")}</div>',
+        unsafe_allow_html=True,
+    )
     datasets = list_datasets()
     if not datasets:
         st.error("No Parquet datasets found in data/bars.")
         return
-    frame = pd.DataFrame(datasets)
+    rows = []
+    for dataset in datasets:
+        health = _dataset_health(str(dataset["path"]))
+        rows.append(
+            {
+                "Status": health["status"],
+                "Symbol": dataset["symbol"],
+                "Timeframe": dataset["timeframe"],
+                "From": health["from"],
+                "To": health["to"],
+                "Rows": health["rows"],
+                "Bytes": dataset["bytes"],
+                "Issues": health["issues"],
+            }
+        )
+    frame = pd.DataFrame(rows)
+    healthy = int((frame["Status"] == "✅").sum())
+    st.caption(
+        f"{healthy} / {len(frame)} datasets healthy. "
+        "Green check means schema, timestamps, and OHLC checks passed."
+        if current_lang() != "fa"
+        else f"{healthy} از {len(frame)} دیتاست سالم است. تیک سبز یعنی اسکیما، زمان‌ها و OHLC سالم‌اند."
+    )
     st.dataframe(
-        frame[["symbol", "timeframe", "bytes", "path"]],
+        frame,
         hide_index=True,
         width="stretch",
-        column_config={"bytes": st.column_config.NumberColumn("Bytes", format="%d")},
-        alt="Local Parquet datasets",
+        column_config={
+            "Bytes": st.column_config.NumberColumn("Bytes", format="%d"),
+            "Rows": st.column_config.NumberColumn("Rows", format="%d"),
+        },
+        alt="Local data health",
     )
 
 
@@ -2143,10 +2589,35 @@ def _inject_label_help() -> None:
             if current_lang() == "fa"
             else "Raw PyBroker CSV artifacts."
         ),
-        "Criteria": (
-            "معیارهای verdict و وضعیت عبور از هرکدام"
+        "Runs": (
+            "آرشیو اجراها و انتخاب یک ران برای بررسی"
             if current_lang() == "fa"
-            else "Verdict criteria and pass/fail state."
+            else "Run archive and selection."
+        ),
+        "Run detail": (
+            "جزئیات کامل یک اجرا شامل تصمیم، معیارها و آرتیفکت‌ها"
+            if current_lang() == "fa"
+            else "Full details for one run, including verdict and artifacts."
+        ),
+        "Local data": (
+            "وضعیت و بازهٔ زمانی دیتاست‌های محلی"
+            if current_lang() == "fa"
+            else "Health and date coverage of local datasets."
+        ),
+        "Candidate spotlight": (
+            "بهترین کاندیدهای فعلی بر اساس سود سالانه"
+            if current_lang() == "fa"
+            else "Current top candidates ranked by annual profit."
+        ),
+        "Research pipeline": (
+            "نسبت اجراها به کاندید، ردشده و نیازمند داده بیشتر"
+            if current_lang() == "fa"
+            else "Runs broken down into candidates, rejects, and insufficient evidence."
+        ),
+        "Risk / return map": (
+            "نقشهٔ سود سالانه در برابر حداکثر افت برای همهٔ اجراها"
+            if current_lang() == "fa"
+            else "Annual return versus max drawdown across all runs."
         ),
     }
     sections = json.dumps(section_help, ensure_ascii=False)
@@ -2164,10 +2635,27 @@ def _inject_label_help() -> None:
         "Sharpe": _run_help("sharpe"),
         "Sortino": _run_help("sortino"),
         "Calmar": _run_help("calmar"),
+        "معاملات": _run_help("trades"),
+        "سود ناخالص": _run_help("gross"),
+        "سود/زیان": _run_help("net"),
+        "ضریب سود": _run_help("pf"),
+        "هزینه‌ها": _run_help("costs"),
+        "انتظار": _run_help("expectancy"),
+        "نرخ برد": _run_help("win"),
+        "حداکثر افت": _run_help("dd"),
+        "سود سالانه": _run_help("annual_profit"),
+        "معاملات / سال": _run_help("annual_trades"),
+        "شارپ": _run_help("sharpe"),
+        "سورتینو": _run_help("sortino"),
+        "کالمار": _run_help("calmar"),
     }
+    for key, value in list(section_help.items()):
+        translated = translate_text(key)
+        if translated != key:
+            section_help[translated] = value
     metrics = json.dumps(metric_help, ensure_ascii=False)
     script = (
-        """
+        r"""
 <script>
 const HELP = __HELP__;
 const SECTIONS = __SECTIONS__;
@@ -2195,9 +2683,11 @@ function applyHelp() {
         const key = Object.keys(METRICS).find((name) => text.startsWith(name));
         if (key) {
             label.setAttribute('title', METRICS[key]);
+            const inner = label.querySelector('p');
+            if (inner) inner.setAttribute('title', METRICS[key]);
         }
     });
-    doc.querySelectorAll('section[data-testid="stSidebar"] [data-testid="stRadioOption"] p').forEach((label) => {
+    doc.querySelectorAll('section[data-testid="stSidebar"] [data-testid="stRadioOption"] p, section[data-testid="stSidebar"] .stButton > button p, section[data-testid="stSidebar"] .st-key-nav_menu button p').forEach((label) => {
         if (label.dataset.ebIcon === '1') return;
         const text = (label.innerText || '').trim();
         const parts = text.split(/\s+/).filter(Boolean);
@@ -2235,7 +2725,11 @@ def main() -> None:
     if current_lang() == "fa":
         st.markdown(_rtl_css(), unsafe_allow_html=True)
     if "nav_target" in st.session_state:
-        st.session_state["nav"] = st.session_state.pop("nav_target")
+        st.session_state["nav_page"] = st.session_state.pop("nav_target")
+    page = st.session_state.get("nav_page", NAV[0])
+    if page not in NAV:
+        page = NAV[0]
+    skip_preload = st.session_state.pop("skip_preload_once", False)
     with st.sidebar:
         st.markdown('<div class="brand">Edge Bench</div>', unsafe_allow_html=True)
         st.markdown('<div class="brand-sub">PyBroker research desk</div>', unsafe_allow_html=True)
@@ -2243,14 +2737,17 @@ def main() -> None:
         if st.button(language_button, key="lang_toggle"):
             st.session_state["lang"] = "en" if current_lang() == "fa" else "fa"
             st.rerun()
-        page = st.radio(
-            "Navigation",
-            NAV,
-            format_func=translate_text,
-            key="nav",
-            label_visibility="collapsed",
-        )
-        st.divider()
+        with st.container(key="nav_menu"):
+            for index, item in enumerate(NAV):
+                if st.button(
+                    translate_text(item),
+                    key=f"nav_button_{index}",
+                    type="primary" if page == item else "secondary",
+                    width="stretch",
+                ):
+                    st.session_state["nav_page"] = item
+                    st.rerun()
+        st.session_state["nav_page"] = page
         runs = _load_index()
         datasets = list_datasets()
         candidates = sum(1 for row in runs if str(row.get("verdict", "")) == "PAPER-TEST")
@@ -2258,48 +2755,28 @@ def main() -> None:
         st.markdown(
             f"""
             <div class="workspace">
-                <div class="workspace-title">{html.escape(translate_text("Workspace"))}</div>
                 <div class="workspace-grid">
                     <div class="workspace-item">{html.escape(translate_text("Runs"))}<span class="workspace-value">{len(runs)}</span></div>
                     <div class="workspace-item">{html.escape(translate_text("Candidates"))}<span class="workspace-value">{candidates}</span></div>
                     <div class="workspace-item">{html.escape(translate_text("Rejected"))}<span class="workspace-value">{rejected}</span></div>
                     <div class="workspace-item">{html.escape(translate_text("Data"))}<span class="workspace-value">{len(datasets)}</span></div>
                 </div>
-                <div class="workspace-meta">PyBroker · Local · UTC</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        st.markdown('<div style="height:14px"></div>', unsafe_allow_html=True)
-        if st.button(translate_text("New run"), key="sidebar_new_run", width="stretch"):
-            st.session_state["nav_target"] = NAV[1]
-            st.rerun()
-        if runs:
-            latest_report = reports_dir() / f"{runs[0]['run_id']}.html"
-            if latest_report.exists():
-                st.download_button(
-                    translate_text("Latest report"),
-                    data=latest_report.read_bytes(),
-                    file_name=latest_report.name,
-                    mime="text/html",
-                    key="sidebar_latest_report",
-                    width="stretch",
-                )
     preload = st.empty()
-    preload.markdown(
-        """
-        <div class="preload-overlay">
-            <div class="preload-panel">
-                <div class="preload-line short"></div>
-                <div class="preload-line medium"></div>
-                <div class="preload-line tall"></div>
-                <div class="preload-line"></div>
-                <div class="preload-line medium"></div>
+    if page != NAV[1] and not skip_preload:
+        preload.markdown(
+            """
+            <div class="preload-overlay">
+                <div class="preload-panel">
+                    <div class="preload-brand">Edge Bench</div>
+                </div>
             </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+            """,
+            unsafe_allow_html=True,
+        )
     try:
         if page == NAV[0]:
             _render_dashboard()

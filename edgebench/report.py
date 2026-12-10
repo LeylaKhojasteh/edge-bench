@@ -222,12 +222,6 @@ def write_report(run_json: Path, output: Path) -> Path:
             ],
         )
 
-    criteria = verdict.get("criteria") or {}
-    criteria_html = (
-        _table(["Criterion", "Passed"], [[name, passed] for name, passed in criteria.items()])
-        if criteria
-        else '<p class="muted">No guarded criteria were evaluated.</p>'
-    )
     reasons = verdict.get("reasons", [])
     reasons_html = (
         "<ul>" + "".join(f"<li>{html.escape(str(item))}</li>" for item in reasons) + "</ul>"
@@ -293,9 +287,6 @@ tbody tr:last-child td {{ border-bottom:0; }}
     }</table></div>
 <div class="card"><table>{_rows(summary_rows)}</table></div>
 </div>
-
-<h2>Criteria</h2>
-{criteria_html}
 
 <h2>Decision reasons</h2>
 {reasons_html}
