@@ -51,7 +51,6 @@
     "min_trades_per_test_fold": 20,
     "min_positive_test_folds": 2,
     "min_active_days": 10,
-    "max_single_day_share": 0.5,
     "max_single_trade_profit_share": 0.5,
     "max_unexplained_gap_hours": 96.0,
     "max_tolerable_loss_pct": 0.4,

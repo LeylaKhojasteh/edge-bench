@@ -429,14 +429,6 @@ def render_settings(context: ResearchContext) -> None:
                         key="settings_min_active",
                     )
                 with guard_cols[1]:
-                    max_day_share = st.number_input(
-                        "حداکثر سهم یک روز",
-                        min_value=0.0,
-                        max_value=1.0,
-                        value=_number(validation.get("max_single_day_share", 0.5), 0.5),
-                        step=0.05,
-                        key="settings_max_day_share",
-                    )
                     max_trade_share = st.number_input(
                         "حداکثر سهم بهترین معامله",
                         min_value=0.0,
@@ -671,7 +663,6 @@ def render_settings(context: ResearchContext) -> None:
             "min_trades_per_test_fold": int(min_trades),
             "min_positive_test_folds": int(min_positive),
             "min_active_days": int(min_active),
-            "max_single_day_share": float(max_day_share),
             "max_single_trade_profit_share": float(max_trade_share),
             "max_unexplained_gap_hours": float(max_gap),
             "max_tolerable_loss_pct": float(max_loss_pct) / 100.0,

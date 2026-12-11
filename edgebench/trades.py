@@ -267,7 +267,6 @@ def summary_metrics(trades: pd.DataFrame, initial_cash: float) -> dict[str, Any]
             "max_drawdown": 0.0,
             "max_drawdown_pct": 0.0,
             "active_days": 0,
-            "largest_day_share": None,
             "dominant_trade_share": None,
         }
 
@@ -278,8 +277,8 @@ def summary_metrics(trades: pd.DataFrame, initial_cash: float) -> dict[str, Any]
     peaks = equity.cummax()
     drawdown = equity - peaks
     max_drawdown = float(-drawdown.min())
+    drawdown_pct = float(((-drawdown) / peaks).max() * 100.0) if len(equity) else 0.0
     days = pd.to_datetime(trades["fill_time"]).dt.date
-    day_counts = days.value_counts()
     positive_total = float(wins.sum())
     return {
         "trades": int(len(trades)),
@@ -299,9 +298,8 @@ def summary_metrics(trades: pd.DataFrame, initial_cash: float) -> dict[str, Any]
         if len(losses) and losses.sum() != 0
         else None,
         "max_drawdown": max_drawdown,
-        "max_drawdown_pct": max_drawdown / initial_cash * 100.0 if initial_cash else 0.0,
+        "max_drawdown_pct": drawdown_pct,
         "active_days": int(days.nunique()),
-        "largest_day_share": float(day_counts.max() / len(trades)),
         "dominant_trade_share": float(wins.max() / positive_total)
         if len(wins) and positive_total
         else None,

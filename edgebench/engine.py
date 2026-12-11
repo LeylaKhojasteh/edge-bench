@@ -29,6 +29,7 @@ from pybroker.slippage import SlippageContext, SlippageModel
 
 from edgebench.config import pybroker_timeframe
 from edgebench.costs import CostModel
+from edgebench.labels import bars_per_year
 from edgebench.strategies import StrategySpec
 
 
@@ -109,7 +110,12 @@ def _apply_execution(strategy: Strategy, settings: Mapping[str, Any]) -> None:
         strategy.enable_rotation(worst_rank_held=int(execution.get("worst_rank_held", 1)))
 
 
-def make_config(settings: Mapping[str, Any], costs: Mapping[str, CostModel]) -> StrategyConfig:
+def make_config(
+    settings: Mapping[str, Any],
+    costs: Mapping[str, CostModel],
+    timeframe: str | None = None,
+    symbols: list[str] | tuple[str, ...] | None = None,
+) -> StrategyConfig:
     sizing = settings["sizing"]
     if float(sizing["initial_cash"]) <= 0:
         raise EngineError("initial_cash must be positive")
@@ -138,7 +144,7 @@ def make_config(settings: Mapping[str, Any], costs: Mapping[str, CostModel]) -> 
         record_portfolio_bars=bool(capture.get("portfolio_bars", False)),
         record_position_bars=bool(capture.get("position_bars", False)),
         bootstrap_samples=int(settings.get("bootstrap_samples", 1000)),
-        bars_per_year=None,
+        bars_per_year=bars_per_year(timeframe, symbols),
     )
 
 
@@ -310,7 +316,7 @@ def run_backtest(
     calc_bootstrap: bool = True,
 ) -> TestResult:
     symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
-    config = make_config(settings, costs)
+    config = make_config(settings, costs, timeframe, symbol_list)
     strategy = Strategy(bars, start or bars["date"].iloc[0], end or bars["date"].iloc[-1], config)
     _apply_execution(strategy, settings)
     strategy.set_slippage_model(SymbolSlippageModel(costs))
@@ -342,7 +348,7 @@ def run_walkforward(
     calc_bootstrap: bool = True,
 ) -> TestResult:
     symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
-    config = make_config(settings, costs)
+    config = make_config(settings, costs, timeframe, symbol_list)
     strategy = Strategy(bars, bars["date"].iloc[0], bars["date"].iloc[-1], config)
     _apply_execution(strategy, settings)
     strategy.set_slippage_model(SymbolSlippageModel(costs))
@@ -382,7 +388,7 @@ def run_optimize(
     on_trial: Callable[[int, int], None] | None = None,
 ) -> OptimizationOutcome:
     symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
-    config = make_config(settings, costs)
+    config = make_config(settings, costs, timeframe, symbol_list)
     strategy = Strategy(bars, bars["date"].iloc[0], bars["date"].iloc[-1], config)
     _apply_execution(strategy, settings)
     strategy.set_slippage_model(SymbolSlippageModel(costs))

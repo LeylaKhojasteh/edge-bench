@@ -108,7 +108,6 @@ def validate_settings(settings: Mapping[str, Any]) -> list[str]:
             errors.append(f"validation.{name} must be a positive integer")
     for name in (
         "min_active_days",
-        "max_single_day_share",
         "max_single_trade_profit_share",
         "max_unexplained_gap_hours",
     ):

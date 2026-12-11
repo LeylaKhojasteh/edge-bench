@@ -696,6 +696,13 @@ def run_optimize_job(
         if metric.get("max_drawdown_pct") is not None
     ]
     equity_drawdown_pct = max(fold_drawdowns) if fold_drawdowns else None
+    equity_drawdown_amount = None
+    if equity_drawdown_pct is not None:
+        worst_fold = max(
+            fold_metrics,
+            key=lambda metric: float(metric.get("max_drawdown_pct") or 0.0),
+        )
+        equity_drawdown_amount = float(worst_fold.get("max_drawdown") or 0.0)
     validation = validate_trades(
         test_trades,
         panel.frame,
@@ -705,15 +712,15 @@ def run_optimize_job(
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
         max_drawdown_pct=equity_drawdown_pct,
+        max_drawdown_amount=equity_drawdown_amount,
         sharpe_override=_weighted_fold_metric(fold_metrics, "sharpe"),
         sortino_override=_weighted_fold_metric(fold_metrics, "sortino"),
     )
     summary = summary_metrics(test_trades, float(context.settings["sizing"]["initial_cash"]))
     if equity_drawdown_pct is not None:
         summary["max_drawdown_pct"] = equity_drawdown_pct
-        summary["max_drawdown"] = (
-            float(context.settings["sizing"]["initial_cash"]) * equity_drawdown_pct / 100.0
-        )
+    if equity_drawdown_amount is not None:
+        summary["max_drawdown"] = equity_drawdown_amount
     payload = _run_payload(
         run_id=run_id,
         mode="optimize",

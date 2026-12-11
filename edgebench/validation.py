@@ -173,7 +173,6 @@ def _fold_stats(
         "stressed_expectancy": stressed["expectancy"],
         "positive": bool(base["net_pnl"] > 0) if base["trades"] else False,
         "active_days": base["active_days"],
-        "largest_day_share": base["largest_day_share"],
         "dominant_trade_share": base["dominant_trade_share"],
         "max_drawdown": base["max_drawdown"],
         "max_drawdown_pct": base["max_drawdown_pct"],
@@ -205,7 +204,8 @@ def _annual_metrics(
         end = end.tz_convert(None)
     start = start.normalize()
     end = end.normalize()
-    years = max((end - start).days + 1, 1) / 365.25
+    calendar_days = max((end - start).days + 1, 1)
+    years = calendar_days / 365.25
     if trades.empty:
         return {
             "annual_profit_pct": 0.0,
@@ -214,6 +214,7 @@ def _annual_metrics(
             "sortino": None,
             "calmar": None,
             "years": years,
+            "calendar_days": calendar_days,
         }
     exit_times = (
         pd.to_datetime(trades["exit_fill_time"], utc=True).dt.tz_convert(None).dt.normalize()
@@ -228,13 +229,22 @@ def _annual_metrics(
     sharpe = float(mean / std * np.sqrt(252.0)) if std > 0 else None
     sortino = float(mean / downside_std * np.sqrt(252.0)) if downside_std > 0 else None
     annual_profit_pct = float(trades["net_pnl"].sum()) / initial_cash / years * 100.0
+    equity = initial_cash + daily.cumsum()
+    peak = equity.cummax()
+    drawdown_pct = float(((peak - equity) / peak).max() * 100.0) if len(equity) else 0.0
+    ending_equity = float(equity.iloc[-1]) if len(equity) else initial_cash
+    calmar = None
+    if years > 0 and ending_equity > 0 and drawdown_pct > 0:
+        cagr_pct = ((ending_equity / initial_cash) ** (1.0 / years) - 1.0) * 100.0
+        calmar = cagr_pct / drawdown_pct
     return {
         "annual_profit_pct": annual_profit_pct,
         "annual_trades": float(len(trades)) / years,
         "sharpe": sharpe,
         "sortino": sortino,
-        "calmar": None,
+        "calmar": calmar,
         "years": years,
+        "calendar_days": calendar_days,
     }
 
 
@@ -250,6 +260,7 @@ def decide(
     annual_profit_pct: float,
     annual_trades: float,
     annual_years: float,
+    annual_days: int,
     sharpe: float | None,
     sortino: float | None,
     calmar: float | None,
@@ -258,13 +269,12 @@ def decide(
     min_trades = int(rules["min_trades_per_test_fold"])
     min_positive = int(rules["min_positive_test_folds"])
     min_active_days = int(rules["min_active_days"])
-    max_day_share = float(rules["max_single_day_share"])
     max_trade_share = float(rules["max_single_trade_profit_share"])
     max_gap = float(rules["max_unexplained_gap_hours"])
     minutes = TIMEFRAME_MINUTES.get(timeframe)
     timeframe_hours = 744.0 if minutes is None else minutes / 60.0
     effective_gap = max(max_gap, timeframe_hours * 1.5)
-    annual_applicable = annual_years >= 1.0
+    annual_applicable = annual_days >= 365
     min_annual_profit = float(rules["min_annual_profit_pct"]) * 100.0
     min_annual_trades = float(rules["min_annual_trades"])
     min_sharpe = float(rules["min_sharpe"])
@@ -278,13 +288,8 @@ def decide(
     max_gap_seen = max([float(row.get("max_gap_hours") or 0.0) for row in fold_rows] or [0.0])
     coverage_ok = max_gap_seen <= effective_gap
     active_days = int(pooled.get("active_days") or 0)
-    day_share = float(pooled.get("largest_day_share") or 0.0)
     trade_share = float(pooled.get("dominant_trade_share") or 0.0)
-    concentration_ok = (
-        active_days >= min_active_days
-        and day_share <= max_day_share
-        and trade_share <= max_trade_share
-    )
+    concentration_ok = active_days >= min_active_days and trade_share <= max_trade_share
     costs_complete = model.complete
     drawdown = float(pooled.get("max_drawdown") or 0.0)
     loss_ok = drawdown <= max_tolerable_loss
@@ -339,7 +344,7 @@ def decide(
     if not concentration_ok:
         reasons.append(
             f"Concentration guard failed: {active_days} active days, "
-            f"largest day {_fmt(day_share * 100, 1)}%, best trade {_fmt(trade_share * 100, 1)}%."
+            f"best trade {_fmt(trade_share * 100, 1)}% of positive PnL."
         )
     if base_ok is False:
         reasons.append(
@@ -406,7 +411,6 @@ def decide(
             "min_trades_per_test_fold": min_trades,
             "min_positive_test_folds": min_positive,
             "min_active_days": min_active_days,
-            "max_single_day_share": max_day_share,
             "max_single_trade_profit_share": max_trade_share,
             "max_unexplained_gap_hours": effective_gap,
             "max_tolerable_loss_pct": loss_pct,
@@ -427,6 +431,7 @@ def validate_trades(
     timeframe: str,
     max_tolerable_loss: float,
     max_drawdown_pct: float | None = None,
+    max_drawdown_amount: float | None = None,
     sharpe_override: float | None = None,
     sortino_override: float | None = None,
 ) -> dict[str, Any]:
@@ -440,7 +445,8 @@ def validate_trades(
     pooled = summary_metrics(test_trades, initial_cash)
     if max_drawdown_pct is not None:
         pooled["max_drawdown_pct"] = float(max_drawdown_pct)
-        pooled["max_drawdown"] = initial_cash * float(max_drawdown_pct) / 100.0
+    if max_drawdown_amount is not None:
+        pooled["max_drawdown"] = float(max_drawdown_amount)
     stressed_trades = test_trades.copy()
     stressed_trades["net_pnl"] = net_after_stress(
         test_trades,
@@ -460,9 +466,6 @@ def validate_trades(
         performance["sharpe"] = float(sharpe_override)
     if sortino_override is not None:
         performance["sortino"] = float(sortino_override)
-    drawdown_pct = float(pooled.get("max_drawdown_pct") or 0.0)
-    if drawdown_pct > 0 and performance["annual_profit_pct"] is not None:
-        performance["calmar"] = performance["annual_profit_pct"] / drawdown_pct
     verdict = decide(
         fold_rows=fold_rows,
         pooled=pooled,
@@ -474,6 +477,7 @@ def validate_trades(
         annual_profit_pct=float(performance["annual_profit_pct"]),
         annual_trades=float(performance["annual_trades"]),
         annual_years=float(performance["years"]),
+        annual_days=int(performance["calendar_days"]),
         sharpe=performance["sharpe"],
         sortino=performance["sortino"],
         calmar=performance["calmar"],
