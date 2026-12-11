@@ -27,7 +27,7 @@ from edgebench.i18n import (
     install_streamlit,
     translate_text,
 )
-from edgebench.labels import display_status
+from edgebench.labels import display_status, format_param
 from edgebench.research import (
     ResearchContext,
     run_backtest_job,
@@ -730,9 +730,6 @@ MODE_LABELS = {
 
 
 def _run_label(payload: dict[str, Any]) -> str:
-    label = payload.get("label")
-    if label:
-        return str(label)
     strategy = STRATEGY_LABELS.get(
         str(payload.get("strategy", "")),
         str(payload.get("strategy", "")).replace("_", " ").title(),
@@ -743,16 +740,12 @@ def _run_label(payload: dict[str, Any]) -> str:
     if params:
         rendered = []
         for key, value in params.items():
-            if isinstance(value, float) and value.is_integer():
-                value = int(value)
-            rendered.append(f"{key}={value}")
+            rendered.append(f"{key}={format_param(value)}")
         parts.append(", ".join(rendered))
     return " / ".join(part for part in parts if part.strip())
 
 
 def _row_label(row: dict[str, Any]) -> str:
-    if row.get("label"):
-        return str(row["label"])
     payload = _load_run(str(row.get("run_id", "")))
     if payload:
         return _run_label(payload)
@@ -1307,8 +1300,10 @@ def _render_optimization(payload: dict[str, Any]) -> None:
             st.metric("Score", str(optimization.get("score", "")))
     with cols[5]:
         st.metric("Windows", _formatter(optimization.get("windows"), 0))
+    best_params = optimization.get("best_params") or {}
     st.caption(
-        f"Best parameters: {json.dumps(optimization.get('best_params', {}), ensure_ascii=False)}"
+        "Best parameters: "
+        + ", ".join(f"{key}={format_param(value)}" for key, value in best_params.items())
     )
     window_results = optimization.get("window_results") or []
     if window_results:

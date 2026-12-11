@@ -11,6 +11,7 @@ from typing import Any
 import pandas as pd
 
 from edgebench.labels import display_status as format_status
+from edgebench.labels import format_param
 
 
 def _fmt(value: Any, digits: int = 2) -> str:
@@ -63,9 +64,7 @@ def _label(payload: dict[str, Any]) -> str:
     if params:
         rendered = []
         for key, value in params.items():
-            if isinstance(value, float) and value.is_integer():
-                value = int(value)
-            rendered.append(f"{key}={value}")
+            rendered.append(f"{key}={format_param(value)}")
         parts.append(", ".join(rendered))
     return " / ".join(part for part in parts if part)
 

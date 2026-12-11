@@ -33,6 +33,7 @@ from edgebench.engine import (
     run_optimize,
     run_walkforward,
 )
+from edgebench.labels import format_param
 from edgebench.sizing import SizingConfig
 from edgebench.strategies import StrategySpec, build_strategy, load_strategy_catalog
 from edgebench.trades import (
@@ -187,9 +188,7 @@ def _human_label(
     if params:
         rendered = []
         for key, value in params.items():
-            if isinstance(value, float) and value.is_integer():
-                value = int(value)
-            rendered.append(f"{key}={value}")
+            rendered.append(f"{key}={format_param(value)}")
         parts.append(", ".join(rendered))
     return " / ".join(parts)
 

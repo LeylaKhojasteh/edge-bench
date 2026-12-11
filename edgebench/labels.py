@@ -12,3 +12,13 @@ STATUS_LABELS = {
 
 def display_status(status: str) -> str:
     return STATUS_LABELS.get(status, status)
+
+
+def format_param(value: object) -> str:
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return f"{value:.6g}"
+    return str(value)
