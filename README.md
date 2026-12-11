@@ -14,7 +14,7 @@ Edge Bench is a local-first research desk for systematic trading ideas. It runs 
 
 ![Candidate spotlight](assets/candidate.png)
 
-*An example candidate state in the dashboard. Verdicts and their checks stay attached to the evidence.*
+*An example candidate verdict. The final README can use the setup you choose.*
 
 ## Why Edge Bench
 
