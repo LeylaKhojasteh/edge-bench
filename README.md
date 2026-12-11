@@ -12,6 +12,10 @@ Edge Bench is a local-first research desk for systematic trading ideas. It runs 
 
 *A profitable run can still be rejected when a risk guard fails. The verdict and its checks stay attached to the evidence.*
 
+![Candidate spotlight](assets/candidate.png)
+
+*An example candidate state in the dashboard. Verdicts and their checks stay attached to the evidence.*
+
 ## Why Edge Bench
 
 - **A decision engine, not just a backtest.** Optimize returns a reasoned verdict: candidate, rejected, or not enough evidence.
@@ -53,15 +57,8 @@ python -m edgebench optimize --symbol BTCUSDT --timeframe 1h --strategy ema_cros
 
 ## How a run works
 
-```mermaid
-flowchart LR
-    A[Local bars] --> B[Backtest or optimize]
-    B --> C[Chronological test folds]
-    C --> D{Cost-aware verdict}
-    D --> E[Candidate]
-    D --> F[Rejected]
-    D --> G[Needs more data]
-```
+1. **Local bars** → **Backtest or Optimize** → **Chronological test folds** → **Cost-aware verdict**.
+   The verdict is one of: **Candidate**, **Rejected**, or **Needs more data**.
 
 1. **Load data.** Point the app at local Parquet bars. No downloader is bundled.
 2. **Run an experiment.** Use `backtest` for a quick look, `walkforward` for a method check, or `optimize` for the guarded decision.
