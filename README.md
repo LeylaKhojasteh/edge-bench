@@ -127,7 +127,7 @@ The **Data** page shows a green check or red cross for every dataset, plus its d
 | **Needs more data** (`INCONCLUSIVE`) | Evidence is not admissible yet: too few trades, weak coverage, high concentration, or incomplete costs. |
 | **No verdict** (`UNSCORED`) | A single-range backtest or raw walkforward. Useful for inspection, not the guarded decision. |
 
-The guards cover minimum trades per fold, positive folds, active-day coverage, single-trade concentration, complete cost inputs, base and stressed expectancy, mark-to-market maximum drawdown, annualized profit and trade count, Sharpe, and optional Sortino/Calmar. Sharpe and drawdown come from the continuous test-period equity curve; the drawdown guard uses the percent decline from the running peak by default, so open-position losses count. Folds are for stability. All thresholds live in Settings.
+The guards cover minimum trades per fold, positive folds, active-day coverage, single-trade concentration, complete cost inputs, base and stressed expectancy, mark-to-market maximum drawdown, annualized profit and trade count, Sharpe, and optional Sortino/Calmar. Sharpe and drawdown come from the continuous test-period equity curve; the drawdown guard uses every recorded equity point (not only daily closes) and the percent decline from the running peak by default, so open-position losses count. Folds are for stability. All thresholds live in Settings.
 
 ## Outputs
 

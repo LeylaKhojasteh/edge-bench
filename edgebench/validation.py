@@ -234,24 +234,38 @@ def _annual_metrics(
         if "date" not in curve.columns:
             curve = curve.reset_index()
         curve["date"] = pd.to_datetime(curve["date"], utc=True).dt.tz_convert(None)
-        curve["date"] = curve["date"].dt.normalize()
         curve = curve[(curve["date"] >= start) & (curve["date"] <= end)]
-        curve = curve.groupby("date")["equity"].last()
-        curve = curve.reindex(pd.date_range(start, end, freq="D")).ffill().bfill()
-        if not curve.empty and curve.notna().any():
-            equity_curve = curve.astype(float)
+        curve = (
+            curve.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
+        )
+        if not curve.empty and curve["equity"].notna().any():
             drawdown_from_equity = True
-            # The initial capital is the first point before any test-period PnL.
-            values = np.concatenate(([float(initial_cash)], equity_curve.to_numpy(dtype=float)))
-            metric_curve = pd.Series(values)
+            # Sharpe stays on a daily close series.
+            daily_last = (
+                curve.assign(day=curve["date"].dt.normalize()).groupby("day")["equity"].last()
+            )
+            daily_last = daily_last.reindex(pd.date_range(start, end, freq="D")).ffill().bfill()
+            equity_curve = daily_last.astype(float)
+            daily_values = np.concatenate(
+                ([float(initial_cash)], equity_curve.to_numpy(dtype=float))
+            )
+            metric_curve = pd.Series(daily_values)
             returns = metric_curve.pct_change().dropna()
+
+            # Drawdown guard uses every recorded equity point, not only daily closes.
+            drawdown_values = np.concatenate(
+                ([float(initial_cash)], curve["equity"].astype(float).to_numpy())
+            )
+            drawdown_curve = pd.Series(drawdown_values)
         else:
             equity_curve = initial_cash + daily.cumsum()
             metric_curve = equity_curve
+            drawdown_curve = equity_curve
             returns = daily / initial_cash
     else:
         equity_curve = initial_cash + daily.cumsum()
         metric_curve = equity_curve
+        drawdown_curve = equity_curve
         returns = daily / initial_cash
 
     mean = float(returns.mean()) if len(returns) else 0.0
@@ -262,8 +276,8 @@ def _annual_metrics(
     sharpe = float(mean / std * np.sqrt(annualization)) if std > 0 else None
     sortino = float(mean / downside_std * np.sqrt(annualization)) if downside_std > 0 else None
     annual_profit_pct = float(trades["net_pnl"].sum()) / initial_cash / years * 100.0
-    peak = metric_curve.cummax()
-    drawdown = peak - metric_curve
+    peak = drawdown_curve.cummax()
+    drawdown = peak - drawdown_curve
     max_drawdown = float(drawdown.max()) if len(drawdown) else 0.0
     max_drawdown_pct = float((drawdown / peak).max() * 100.0) if len(drawdown) else 0.0
     ending_equity = float(equity_curve.iloc[-1]) if len(equity_curve) else initial_cash

@@ -17,6 +17,7 @@ def _case(
     max_tolerable_loss: float | None = None,
     max_tolerable_loss_pct: float | None = 0.40,
     with_equity: bool = True,
+    equity_override: pd.DataFrame | None = None,
 ) -> dict:
     settings = copy.deepcopy(load_settings())
     settings["validation"].update(
@@ -108,6 +109,8 @@ def _case(
                 value = trough + (900.0 - trough) * (index - 40) / 50.0
             values.append(value)
         equity = pd.DataFrame({"date": test_dates, "equity": values})
+    if equity_override is not None:
+        equity = equity_override
     model = CostModel(
         symbol="BTCUSDT",
         currency="USDT",
@@ -150,6 +153,28 @@ def test_mark_to_market_drawdown_rejects_when_closed_trades_look_safe():
     _only_failed_guard(validation)
     assert validation["pooled_test"]["max_drawdown"] == pytest.approx(450.0)
     assert validation["pooled_test"]["max_drawdown_pct"] == pytest.approx(450.0 / 1100.0 * 100.0)
+
+
+def test_intraday_drawdown_is_not_lost_by_daily_sampling():
+    equity = pd.DataFrame(
+        {
+            "date": pd.to_datetime(
+                [
+                    "2024-01-31 00:00",
+                    "2024-02-01 04:00",
+                    "2024-02-01 12:00",
+                    "2024-02-01 20:00",
+                ]
+            ),
+            "equity": [1000.0, 1100.0, 650.0, 1080.0],
+        }
+    )
+    validation = _case(peak=1100.0, trough=650.0, equity_override=equity)
+    verdict = validation["verdict"]
+    assert verdict["status"] == "REJECT"
+    assert verdict["drawdown"]["amount"] == pytest.approx(450.0)
+    assert verdict["drawdown"]["pct"] == pytest.approx(450.0 / 1100.0 * 100.0)
+    _only_failed_guard(validation)
 
 
 def test_same_dollar_drawdown_passes_percentage_guard_at_a_higher_peak():
