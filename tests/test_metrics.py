@@ -120,7 +120,8 @@ def test_daily_sharpe_uses_mark_to_market_equity():
         annualization_periods=365.0,
         equity=equity,
     )
-    returns = equity["equity"].pct_change().dropna()
+    values = pd.Series([1000.0, *equity["equity"].tolist()])
+    returns = values.pct_change().dropna()
     expected = float(returns.mean() / returns.std(ddof=1) * math.sqrt(365.0))
     assert metrics["sharpe"] == pytest.approx(expected)
 

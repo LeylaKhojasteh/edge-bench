@@ -78,6 +78,8 @@ def write_report(run_json: Path, output: Path) -> Path:
     summary = payload.get("summary", {})
     validation = payload.get("validation") or {}
     verdict = validation.get("verdict", {})
+    currency = str((payload.get("cost_model") or {}).get("currency", ""))
+    drawdown = verdict.get("drawdown") or {}
     status = str(verdict.get("status", "UNSCORED"))
     mode = str(payload.get("mode", ""))
     status_label = format_status(status)
@@ -109,9 +111,23 @@ def write_report(run_json: Path, output: Path) -> Path:
         ("Expectancy", summary.get("expectancy")),
         ("Win rate", f"{_fmt((summary.get('win_rate') or 0) * 100, 1)}%"),
         ("Profit factor", summary.get("profit_factor")),
-        ("Max equity drawdown", summary.get("max_drawdown")),
-        ("Max drawdown %", f"{_fmt(summary.get('max_drawdown_pct'), 2)}%"),
+        (
+            "Max mark-to-market drawdown"
+            if drawdown.get("available")
+            else "Max closed-trade drawdown",
+            f"{_fmt(summary.get('max_drawdown'))} {currency}".strip(),
+        ),
+        (
+            ("Max drawdown % of peak" if drawdown.get("available") else "Max drawdown %"),
+            f"{_fmt(summary.get('max_drawdown_pct'), 2)}%",
+        ),
     ]
+    if drawdown.get("available"):
+        if drawdown.get("limit_mode") == "percent":
+            limit = f"{_fmt((drawdown.get('limit_pct') or 0) * 100, 2)}% of peak"
+        else:
+            limit = f"{_fmt(drawdown.get('limit_amount'))} {currency}".strip()
+        summary_rows.append(("Drawdown guard limit", limit))
     performance = verdict.get("performance") or {}
     years = float(performance.get("years") or 0.0)
     if years >= 1.0:

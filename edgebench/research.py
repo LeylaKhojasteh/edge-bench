@@ -664,14 +664,16 @@ def run_optimize_job(
         all_trades["run_id"] = run_id
     if max_tolerable_loss is not None:
         loss_limit = float(max_tolerable_loss)
+        loss_limit_pct = None
     else:
         validation_settings = context.settings["validation"]
-        loss_pct = validation_settings.get("max_tolerable_loss_pct")
-        if loss_pct is None:
-            loss_limit = float(validation_settings.get("max_tolerable_loss", 100.0))
+        configured_pct = validation_settings.get("max_tolerable_loss_pct")
+        if configured_pct is not None:
+            loss_limit = None
+            loss_limit_pct = float(configured_pct)
         else:
-            initial_cash = float(context.settings["sizing"]["initial_cash"])
-            loss_limit = initial_cash * float(loss_pct)
+            loss_limit = float(validation_settings.get("max_tolerable_loss", 100.0))
+            loss_limit_pct = None
     validation = validate_trades(
         test_trades,
         panel.frame,
@@ -680,6 +682,7 @@ def run_optimize_job(
         settings=context.settings,
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
+        max_tolerable_loss_pct=loss_limit_pct,
         symbols=symbol_list,
         equity=_portfolio_equity(test_result),
     )
@@ -689,6 +692,10 @@ def run_optimize_job(
         "label": f"Best of {trial_count} trials",
     }
     summary = summary_metrics(test_trades, float(context.settings["sizing"]["initial_cash"]))
+    drawdown = (validation.get("verdict") or {}).get("drawdown") or {}
+    if drawdown.get("available"):
+        summary["max_drawdown"] = float(drawdown["amount"])
+        summary["max_drawdown_pct"] = float(drawdown["pct"])
     payload = _run_payload(
         run_id=run_id,
         mode="optimize",

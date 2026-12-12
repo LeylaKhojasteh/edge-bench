@@ -390,8 +390,8 @@ HELP: dict[str, tuple[str, str]] = {
         "Number of parameter combinations Optuna tries.",
     ),
     "Max tolerable loss": (
-        "سقف افت کل حساب؛ بیشتر از آن یعنی رد.",
-        "Maximum total drawdown allowed; above it the setup is rejected.",
+        "سقف افت حساب از قلهٔ ارزش روز؛ در حالت درصدی، بیشتر از آن یعنی رد.",
+        "Maximum peak-to-trough drawdown allowed; in percent mode, above it is a reject.",
     ),
     "Notional per entry": (
         "ارزش دلاری هر پوزیشن، نه کل سرمایه.",

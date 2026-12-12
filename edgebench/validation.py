@@ -216,6 +216,9 @@ def _annual_metrics(
             "sharpe": None,
             "sortino": None,
             "calmar": None,
+            "max_drawdown": 0.0,
+            "max_drawdown_pct": 0.0,
+            "drawdown_from_equity": False,
             "years": years,
             "calendar_days": calendar_days,
         }
@@ -225,6 +228,7 @@ def _annual_metrics(
     daily = trades.assign(_day=exit_times).groupby("_day")["net_pnl"].sum()
     daily = daily.reindex(pd.date_range(start, end, freq="D"), fill_value=0.0)
 
+    drawdown_from_equity = False
     if equity is not None and not equity.empty and "equity" in equity.columns:
         curve = equity.copy()
         if "date" not in curve.columns:
@@ -234,10 +238,20 @@ def _annual_metrics(
         curve = curve[(curve["date"] >= start) & (curve["date"] <= end)]
         curve = curve.groupby("date")["equity"].last()
         curve = curve.reindex(pd.date_range(start, end, freq="D")).ffill().bfill()
-        equity_curve = curve.astype(float)
-        returns = equity_curve.pct_change().dropna()
+        if not curve.empty and curve.notna().any():
+            equity_curve = curve.astype(float)
+            drawdown_from_equity = True
+            # The initial capital is the first point before any test-period PnL.
+            values = np.concatenate(([float(initial_cash)], equity_curve.to_numpy(dtype=float)))
+            metric_curve = pd.Series(values)
+            returns = metric_curve.pct_change().dropna()
+        else:
+            equity_curve = initial_cash + daily.cumsum()
+            metric_curve = equity_curve
+            returns = daily / initial_cash
     else:
         equity_curve = initial_cash + daily.cumsum()
+        metric_curve = equity_curve
         returns = daily / initial_cash
 
     mean = float(returns.mean()) if len(returns) else 0.0
@@ -248,19 +262,24 @@ def _annual_metrics(
     sharpe = float(mean / std * np.sqrt(annualization)) if std > 0 else None
     sortino = float(mean / downside_std * np.sqrt(annualization)) if downside_std > 0 else None
     annual_profit_pct = float(trades["net_pnl"].sum()) / initial_cash / years * 100.0
-    peak = equity_curve.cummax()
-    drawdown_pct = float(((peak - equity_curve) / peak).max() * 100.0) if len(equity_curve) else 0.0
+    peak = metric_curve.cummax()
+    drawdown = peak - metric_curve
+    max_drawdown = float(drawdown.max()) if len(drawdown) else 0.0
+    max_drawdown_pct = float((drawdown / peak).max() * 100.0) if len(drawdown) else 0.0
     ending_equity = float(equity_curve.iloc[-1]) if len(equity_curve) else initial_cash
     calmar = None
-    if years > 0 and ending_equity > 0 and drawdown_pct > 0:
+    if years > 0 and ending_equity > 0 and max_drawdown_pct > 0:
         cagr_pct = ((ending_equity / initial_cash) ** (1.0 / years) - 1.0) * 100.0
-        calmar = cagr_pct / drawdown_pct
+        calmar = cagr_pct / max_drawdown_pct
     return {
         "annual_profit_pct": annual_profit_pct,
         "annual_trades": float(len(trades)) / years,
         "sharpe": sharpe,
         "sortino": sortino,
         "calmar": calmar,
+        "max_drawdown": max_drawdown,
+        "max_drawdown_pct": max_drawdown_pct,
+        "drawdown_from_equity": drawdown_from_equity,
         "years": years,
         "calendar_days": calendar_days,
     }
@@ -274,7 +293,6 @@ def decide(
     model: CostModel,
     settings: Mapping[str, Any],
     timeframe: str,
-    max_tolerable_loss: float,
     annual_profit_pct: float,
     annual_trades: float,
     annual_years: float,
@@ -282,6 +300,9 @@ def decide(
     sharpe: float | None,
     sortino: float | None,
     calmar: float | None,
+    max_tolerable_loss: float | None = None,
+    max_tolerable_loss_pct: float | None = None,
+    drawdown_available: bool = True,
 ) -> dict[str, Any]:
     rules = settings["validation"]
     min_trades = int(rules["min_trades_per_test_fold"])
@@ -309,26 +330,37 @@ def decide(
     trade_share = float(pooled.get("dominant_trade_share") or 0.0)
     concentration_ok = active_days >= min_active_days and trade_share <= max_trade_share
     costs_complete = model.complete
-    drawdown = float(pooled.get("max_drawdown") or 0.0)
-    loss_ok = drawdown <= max_tolerable_loss
+    drawdown_amount = float(pooled.get("max_drawdown") or 0.0)
+    drawdown_pct = float(pooled.get("max_drawdown_pct") or 0.0)
+    if max_tolerable_loss is None and max_tolerable_loss_pct is None:
+        max_tolerable_loss_pct = rules.get("max_tolerable_loss_pct")
+        if max_tolerable_loss_pct is None:
+            max_tolerable_loss = float(rules.get("max_tolerable_loss", 100.0))
+    if max_tolerable_loss is not None:
+        loss_mode = "amount"
+        loss_limit_amount = float(max_tolerable_loss)
+        loss_limit_label = f"{_fmt(loss_limit_amount)} {model.currency}"
+        loss_ok = drawdown_available and drawdown_amount <= loss_limit_amount + 1e-9
+    else:
+        loss_mode = "percent"
+        loss_limit_pct = float(max_tolerable_loss_pct) * 100.0
+        loss_limit_label = f"{_fmt(loss_limit_pct, 2)}% of peak"
+        loss_ok = drawdown_available and drawdown_pct <= loss_limit_pct + 1e-9
     base_ok = float(pooled.get("expectancy") or 0.0) > 0
     stressed_ok = float(stressed_pooled.get("expectancy") or 0.0) > 0
 
-    loss_pct = rules.get("max_tolerable_loss_pct")
-    loss_suffix = (
-        f" ({_fmt(float(loss_pct) * 100.0, 0)}% of capital)" if loss_pct is not None else ""
-    )
     admissibility = {
         "cost inputs complete": costs_complete,
         "samples adequate": sample_ok,
         "coverage adequate": coverage_ok,
         "concentration acceptable": concentration_ok,
+        "mark-to-market drawdown curve available": drawdown_available,
     }
     economic = {
         "pooled base expectancy > 0": base_ok,
         "pooled stressed expectancy > 0": stressed_ok,
         f"at least {min_positive} positive test folds": positive_folds >= min_positive,
-        f"max equity drawdown <= {_fmt(max_tolerable_loss)} {model.currency}{loss_suffix}": loss_ok,
+        f"max mark-to-market drawdown <= {loss_limit_label}": loss_ok,
         f"sharpe >= {_fmt(min_sharpe, 2)}": sharpe is not None and sharpe >= min_sharpe,
     }
     if annual_applicable:
@@ -388,10 +420,15 @@ def decide(
         reasons.append(f"Calmar {_fmt(calmar, 2)} is below the {_fmt(min_calmar, 2)} minimum.")
     if positive_folds < min_positive:
         reasons.append(f"Only {positive_folds} of {len(fold_rows)} test folds are positive.")
-    if not loss_ok:
+    if not drawdown_available:
         reasons.append(
-            f"Max equity drawdown {_fmt(drawdown)} {model.currency} exceeds the declared "
-            f"loss limit {_fmt(max_tolerable_loss)} {model.currency}{loss_suffix}."
+            "The mark-to-market equity curve is unavailable, so the drawdown guard "
+            "cannot be evaluated."
+        )
+    elif not loss_ok:
+        reasons.append(
+            f"Max mark-to-market drawdown {_fmt(drawdown_amount)} {model.currency} "
+            f"({_fmt(drawdown_pct, 2)}% of peak) exceeds the {loss_limit_label} limit."
         )
 
     if failed_admissibility:
@@ -416,7 +453,16 @@ def decide(
         "positive_folds": positive_folds,
         "test_folds": len(fold_rows),
         "max_tolerable_loss": max_tolerable_loss,
-        "max_tolerable_loss_pct": loss_pct,
+        "max_tolerable_loss_pct": max_tolerable_loss_pct,
+        "max_tolerable_loss_mode": loss_mode,
+        "drawdown": {
+            "amount": drawdown_amount,
+            "pct": drawdown_pct,
+            "available": drawdown_available,
+            "limit_mode": loss_mode,
+            "limit_amount": max_tolerable_loss,
+            "limit_pct": max_tolerable_loss_pct,
+        },
         "performance": {
             "annual_profit_pct": annual_profit_pct,
             "annual_trades": annual_trades,
@@ -424,6 +470,8 @@ def decide(
             "sharpe": sharpe,
             "sortino": sortino,
             "calmar": calmar,
+            "max_drawdown": drawdown_amount,
+            "max_drawdown_pct": drawdown_pct,
         },
         "acceptance": {
             "min_trades_per_test_fold": min_trades,
@@ -431,7 +479,9 @@ def decide(
             "min_active_days": min_active_days,
             "max_single_trade_profit_share": max_trade_share,
             "max_unexplained_gap_hours": effective_gap,
-            "max_tolerable_loss_pct": loss_pct,
+            "max_tolerable_loss": max_tolerable_loss,
+            "max_tolerable_loss_pct": max_tolerable_loss_pct,
+            "max_tolerable_loss_mode": loss_mode,
             "require_complete_costs": True,
             "require_positive_base": True,
             "require_positive_stressed": True,
@@ -447,7 +497,8 @@ def validate_trades(
     model: CostModel,
     settings: Mapping[str, Any],
     timeframe: str,
-    max_tolerable_loss: float,
+    max_tolerable_loss: float | None = None,
+    max_tolerable_loss_pct: float | None = None,
     symbols: Sequence[str] | None = None,
     equity: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
@@ -477,6 +528,10 @@ def validate_trades(
         annualization_periods=float(bars_per_year("1d", annualization_symbols)),
         equity=equity,
     )
+    drawdown_available = bool(performance.get("drawdown_from_equity"))
+    if drawdown_available:
+        pooled["max_drawdown"] = float(performance["max_drawdown"])
+        pooled["max_drawdown_pct"] = float(performance["max_drawdown_pct"])
     verdict = decide(
         fold_rows=fold_rows,
         pooled=pooled,
@@ -485,6 +540,8 @@ def validate_trades(
         settings=settings,
         timeframe=timeframe,
         max_tolerable_loss=max_tolerable_loss,
+        max_tolerable_loss_pct=max_tolerable_loss_pct,
+        drawdown_available=drawdown_available,
         annual_profit_pct=float(performance["annual_profit_pct"]),
         annual_trades=float(performance["annual_trades"]),
         annual_years=float(performance["years"]),

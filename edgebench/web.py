@@ -1005,6 +1005,23 @@ def _render_performance(payload: dict[str, Any]) -> None:
         if current_lang() == "fa"
         else "Sharpe and drawdown use the continuous test-period equity curve."
     )
+    drawdown = verdict.get("drawdown") or {}
+    if drawdown.get("available"):
+        currency = _currency(payload)
+        if drawdown.get("limit_mode") == "percent":
+            limit = f"{_formatter((drawdown.get('limit_pct') or 0) * 100, 2)}% of peak"
+        else:
+            limit = f"{_formatter(drawdown.get('limit_amount'))} {currency}"
+        label = (
+            f"حداکثر افت: {_formatter(drawdown.get('amount'))} {currency} "
+            f"({_formatter(drawdown.get('pct'), 2)}% از قله) · سقف: {limit}"
+            if current_lang() == "fa"
+            else (
+                f"Max DD: {_formatter(drawdown.get('amount'))} {currency} "
+                f"({_formatter(drawdown.get('pct'), 2)}% of peak) · limit: {limit}"
+            )
+        )
+        st.caption(label)
 
 
 def _render_costs(payload: dict[str, Any]) -> None:
