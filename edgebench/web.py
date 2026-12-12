@@ -784,6 +784,12 @@ def _stamp(value: Any) -> str:
         return html.escape(str(value))
 
 
+def _created(value: Any) -> str:
+    if not value:
+        return "—"
+    return f"{_stamp(value)} UTC"
+
+
 def _render_verdict(payload: dict[str, Any]) -> None:
     verdict = _verdict(payload)
     status = _status(payload)
@@ -1358,7 +1364,7 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
         f"""
         <div class="eyebrow">Run detail</div>
         <div class="section-title">{html.escape(_run_label(payload))}</div>
-        <div class="small-muted">{html.escape(run_id)}</div>
+        <div class="small-muted">{html.escape(run_id)} · {html.escape(_created(payload.get("created_at")))}</div>
         """,
         unsafe_allow_html=True,
     )
@@ -2194,6 +2200,24 @@ def _render_runs() -> None:
     run_ids = [str(row["run_id"]) for row in runs]
     labels = {str(row["run_id"]): _row_label(row) for row in runs}
 
+    visible = pd.DataFrame(
+        {
+            "Created": [_created(row.get("created_at")) for row in runs],
+            "Name": [_row_label(row) for row in runs],
+            "ID": [str(row.get("run_id", ""))[2:8] for row in runs],
+            "Trades": [row.get("trades") for row in runs],
+            "Net": [row.get("net_pnl") for row in runs],
+            "Decision": [translate_text(_row_status(row)) for row in runs],
+        }
+    )
+    st.dataframe(
+        visible,
+        hide_index=True,
+        width="stretch",
+        column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
+        alt="Recent runs",
+    )
+
     with st.container(border=True):
         st.markdown(f"**{translate_text('Open run')}**")
         selected = st.session_state.get("selected_run")
@@ -2247,7 +2271,7 @@ def _render_runs() -> None:
                     {
                         "Name": [_row_label(row) for row in filtered],
                         "ID": [str(row.get("run_id", ""))[2:8] for row in filtered],
-                        "Date": [str(row.get("created_at", ""))[:10] for row in filtered],
+                        "Created": [_created(row.get("created_at")) for row in filtered],
                         "Trades": [row.get("trades") for row in filtered],
                         "Net": [row.get("net_pnl") for row in filtered],
                         "Decision": [translate_text(_row_status(row)) for row in filtered],
@@ -2281,6 +2305,7 @@ def _render_strategy_runs(target: str, label: str) -> None:
         return
     frame = pd.DataFrame(
         {
+            "Created": [_created(row.get("created_at")) for row in runs],
             "Strategy": [str(row.get("strategy", "")) for row in runs],
             "Symbol": [str(row.get("symbol", "")) for row in runs],
             "Timeframe": [str(row.get("timeframe", "")) for row in runs],
