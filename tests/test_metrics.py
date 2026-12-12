@@ -97,6 +97,34 @@ def test_daily_sharpe_uses_the_asset_calendar():
     assert crypto["sharpe"] == pytest.approx(fx["sharpe"] * math.sqrt(365 / 252))
 
 
+def test_daily_sharpe_uses_mark_to_market_equity():
+    trades = pd.DataFrame(
+        {
+            "exit_fill_time": pd.to_datetime(
+                ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]
+            ),
+            "net_pnl": [0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    equity = pd.DataFrame(
+        {
+            "date": pd.date_range("2024-01-01", periods=6, freq="D"),
+            "equity": [1000.0, 1010.0, 1005.0, 1020.0, 1015.0, 1030.0],
+        }
+    )
+    metrics = _annual_metrics(
+        trades,
+        initial_cash=1000.0,
+        test_start=pd.Timestamp("2024-01-01"),
+        test_end=pd.Timestamp("2024-01-06"),
+        annualization_periods=365.0,
+        equity=equity,
+    )
+    returns = equity["equity"].pct_change().dropna()
+    expected = float(returns.mean() / returns.std(ddof=1) * math.sqrt(365.0))
+    assert metrics["sharpe"] == pytest.approx(expected)
+
+
 def test_annual_criteria_apply_at_365_calendar_days():
     settings = load_settings()
     model = CostModel(

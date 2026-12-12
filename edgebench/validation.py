@@ -197,6 +197,7 @@ def _annual_metrics(
     test_start: Any,
     test_end: Any,
     annualization_periods: float = 252.0,
+    equity: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     start = pd.Timestamp(test_start)
     end = pd.Timestamp(test_end)
@@ -223,8 +224,23 @@ def _annual_metrics(
     )
     daily = trades.assign(_day=exit_times).groupby("_day")["net_pnl"].sum()
     daily = daily.reindex(pd.date_range(start, end, freq="D"), fill_value=0.0)
-    returns = daily / initial_cash
-    mean = float(returns.mean())
+
+    if equity is not None and not equity.empty and "equity" in equity.columns:
+        curve = equity.copy()
+        if "date" not in curve.columns:
+            curve = curve.reset_index()
+        curve["date"] = pd.to_datetime(curve["date"], utc=True).dt.tz_convert(None)
+        curve["date"] = curve["date"].dt.normalize()
+        curve = curve[(curve["date"] >= start) & (curve["date"] <= end)]
+        curve = curve.groupby("date")["equity"].last()
+        curve = curve.reindex(pd.date_range(start, end, freq="D")).ffill().bfill()
+        equity_curve = curve.astype(float)
+        returns = equity_curve.pct_change().dropna()
+    else:
+        equity_curve = initial_cash + daily.cumsum()
+        returns = daily / initial_cash
+
+    mean = float(returns.mean()) if len(returns) else 0.0
     std = float(returns.std(ddof=1)) if len(returns) > 1 else 0.0
     downside = returns[returns < 0]
     downside_std = float(downside.std(ddof=1)) if len(downside) > 1 else 0.0
@@ -232,10 +248,9 @@ def _annual_metrics(
     sharpe = float(mean / std * np.sqrt(annualization)) if std > 0 else None
     sortino = float(mean / downside_std * np.sqrt(annualization)) if downside_std > 0 else None
     annual_profit_pct = float(trades["net_pnl"].sum()) / initial_cash / years * 100.0
-    equity = initial_cash + daily.cumsum()
-    peak = equity.cummax()
-    drawdown_pct = float(((peak - equity) / peak).max() * 100.0) if len(equity) else 0.0
-    ending_equity = float(equity.iloc[-1]) if len(equity) else initial_cash
+    peak = equity_curve.cummax()
+    drawdown_pct = float(((peak - equity_curve) / peak).max() * 100.0) if len(equity_curve) else 0.0
+    ending_equity = float(equity_curve.iloc[-1]) if len(equity_curve) else initial_cash
     calmar = None
     if years > 0 and ending_equity > 0 and drawdown_pct > 0:
         cagr_pct = ((ending_equity / initial_cash) ** (1.0 / years) - 1.0) * 100.0
@@ -434,6 +449,7 @@ def validate_trades(
     timeframe: str,
     max_tolerable_loss: float,
     symbols: Sequence[str] | None = None,
+    equity: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     stress = settings["validation"]["cost_stress"]
     initial_cash = float(settings["sizing"]["initial_cash"])
@@ -459,6 +475,7 @@ def validate_trades(
         test_start=split["test_start"],
         test_end=split["test_end"],
         annualization_periods=float(bars_per_year("1d", annualization_symbols)),
+        equity=equity,
     )
     verdict = decide(
         fold_rows=fold_rows,

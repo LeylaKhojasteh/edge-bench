@@ -498,6 +498,19 @@ def _tag_folds(trades: pd.DataFrame, split: Mapping[str, Any]) -> pd.DataFrame:
     return tagged
 
 
+def _portfolio_equity(result: Any) -> pd.DataFrame | None:
+    frame = getattr(result, "portfolio", None)
+    if frame is None or frame.empty or "equity" not in frame:
+        return None
+    curve = frame.copy()
+    if "date" not in curve.columns:
+        curve = curve.reset_index()
+    if "date" not in curve.columns:
+        return None
+    curve["date"] = pd.to_datetime(curve["date"], utc=True).dt.tz_convert(None)
+    return curve[["date", "equity"]]
+
+
 def _train_and_test_trades(
     *,
     context: ResearchContext,
@@ -509,7 +522,7 @@ def _train_and_test_trades(
     symbols: tuple[str, ...],
     timeframe: str,
     run_id: str,
-) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any], Any]:
     """Run one continuous OOS test backtest and keep folds only for attribution."""
     frame = panel.frame
     initial_cash = float(context.settings["sizing"]["initial_cash"])
@@ -570,7 +583,7 @@ def _train_and_test_trades(
     )
     test_trades = _tag_folds(test_trades, split)
     all_trades = concat_trades([train_trades, test_trades])
-    return all_trades, test_trades, train_summary
+    return all_trades, test_trades, train_summary, test_result
 
 
 def run_optimize_job(
@@ -636,7 +649,7 @@ def run_optimize_job(
         test_folds=fold_count,
     )
     run_id = _new_run_id()
-    all_trades, test_trades, train_summary = _train_and_test_trades(
+    all_trades, test_trades, train_summary, test_result = _train_and_test_trades(
         context=context,
         panel=panel,
         spec=spec,
@@ -668,6 +681,7 @@ def run_optimize_job(
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
         symbols=symbol_list,
+        equity=_portfolio_equity(test_result),
     )
     trial_count = int(trials or context.settings["optimize"]["trials"])
     validation["verdict"]["search"] = {
@@ -708,10 +722,10 @@ def run_optimize_job(
             ),
         },
         train_summary=train_summary,
-        pybroker_metrics=_metrics_payload(outcome.result.result),
-        bootstrap=_bootstrap_payload(outcome.result.result),
+        pybroker_metrics=_metrics_payload(test_result),
+        bootstrap=_bootstrap_payload(test_result),
     )
-    _write_run(context, payload, all_trades, outcome.result.result)
+    _write_run(context, payload, all_trades, test_result)
     return run_id, payload
 
 
