@@ -815,6 +815,12 @@ def _render_verdict(payload: dict[str, Any]) -> None:
         """,
         unsafe_allow_html=True,
     )
+    search = verdict.get("search") or {}
+    if search.get("trials"):
+        trials = int(search["trials"])
+        st.caption(
+            f"بهترین از {trials} تلاش" if current_lang() == "fa" else f"Best of {trials} trials"
+        )
     reasons = verdict.get("reasons", [])
     if reasons:
         with st.expander("Why", expanded=False):
@@ -915,8 +921,8 @@ def _run_help(key: str) -> str:
         ),
         "annual_trades": ("میانگین تعداد معاملات در سال", "Average number of trades per year."),
         "sharpe": (
-            "بازده تعدیل‌شده بر نوسان؛ سالانه‌شده با 252 روز",
-            "Return adjusted for volatility, annualized with 252 days.",
+            "بازده تعدیل‌شده بر نوسان؛ سالانه‌شده با تقویم همان دارایی",
+            "Return adjusted for volatility, annualized on the asset's calendar.",
         ),
         "sortino": (
             "بازده تعدیل‌شده فقط بر نوسان منفی",
@@ -988,6 +994,11 @@ def _render_performance(payload: dict[str, Any]) -> None:
         index += 1
         with cols[index]:
             st.metric("Calmar", _formatter(performance.get("calmar"), 2))
+    st.caption(
+        "شارپ و افت از منحنی پیوستهٔ دورهٔ تست محاسبه شده‌اند."
+        if current_lang() == "fa"
+        else "Sharpe and drawdown use the continuous test-period equity curve."
+    )
 
 
 def _render_costs(payload: dict[str, Any]) -> None:

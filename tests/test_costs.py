@@ -21,3 +21,36 @@ def test_stress_multiplies_only_selected_inputs():
     assert stressed.slippage_bps == pytest.approx(model.slippage_bps * 2)
     assert stressed.commission_bps == pytest.approx(model.commission_bps)
     assert stressed.carry_bps_per_day == pytest.approx(model.carry_bps_per_day)
+
+
+def test_missing_material_cost_is_incomplete():
+    model = CostModel.from_mapping(
+        {"X": {"currency": "USD", "spread_bps": 1.0}},
+        "X",
+    )
+    assert not model.complete
+    assert set(model.missing_material) == {"slippage", "commission", "carry"}
+
+
+def test_negative_carry_is_a_credit():
+    model = CostModel.from_mapping(
+        {
+            "X": {
+                "currency": "USD",
+                "spread_bps": 0.0,
+                "slippage_bps": 0.0,
+                "commission_bps": 0.0,
+                "carry_bps_per_day": -2.0,
+                "material": {
+                    "spread": True,
+                    "slippage": True,
+                    "commission": True,
+                    "carry": True,
+                },
+            }
+        },
+        "X",
+    )
+    assert model.complete
+    assert model.carry_bps_per_day == pytest.approx(-2.0)
+    assert model.carry_fraction_per_day == pytest.approx(-0.0002)

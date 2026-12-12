@@ -64,7 +64,7 @@ python -m edgebench optimize --symbol BTCUSDT --timeframe 1h --strategy ema_cros
 2. **Run an experiment.** Use `backtest` for a quick look, `walkforward` for a method check, or `optimize` for the guarded decision.
 3. **Read the verdict.** The result explains what passed, what failed, and whether the evidence is strong enough to continue.
 
-`optimize` selects parameters on the first part of the history, then evaluates them on later, unseen folds. `backtest` and `walkforward` are useful checks, but they are not the final verdict.
+`optimize` selects parameters on the first part of the history, then evaluates them on one continuous, unseen test run. The same test trades are split into date windows only to show fold stability. The verdict also states how many parameter trials were searched. `backtest` and `walkforward` are useful checks, but they are not the final verdict.
 
 ## Strategy plugins
 
@@ -127,7 +127,7 @@ The **Data** page shows a green check or red cross for every dataset, plus its d
 | **Needs more data** (`INCONCLUSIVE`) | Evidence is not admissible yet: too few trades, weak coverage, high concentration, or incomplete costs. |
 | **No verdict** (`UNSCORED`) | A single-range backtest or raw walkforward. Useful for inspection, not the guarded decision. |
 
-The guards cover minimum trades per fold, positive folds, active-day coverage, single-day and single-trade concentration, complete cost inputs, base and stressed expectancy, maximum equity drawdown, annualized profit and trade count, Sharpe, and optional Sortino/Calmar. All thresholds live in Settings.
+The guards cover minimum trades per fold, positive folds, active-day coverage, single-trade concentration, complete cost inputs, base and stressed expectancy, maximum equity drawdown, annualized profit and trade count, Sharpe, and optional Sortino/Calmar. Sharpe and drawdown come from the continuous test-period equity curve; folds are for stability. All thresholds live in Settings.
 
 ## Outputs
 

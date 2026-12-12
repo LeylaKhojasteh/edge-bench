@@ -11,6 +11,14 @@ class CostError(RuntimeError):
     """Raised when a cost definition is internally inconsistent."""
 
 
+COST_FIELDS = {
+    "spread": "spread_bps",
+    "slippage": "slippage_bps",
+    "commission": "commission_bps",
+    "carry": "carry_bps_per_day",
+}
+
+
 @dataclass(frozen=True)
 class CostModel:
     symbol: str
@@ -20,61 +28,54 @@ class CostModel:
     commission_bps: float
     carry_bps_per_day: float
     material: dict[str, bool]
+    missing: tuple[str, ...] = ()
 
     @classmethod
     def from_mapping(cls, payload: Mapping[str, Any], symbol: str) -> CostModel:
         if symbol not in payload:
             raise CostError(f"No cost definition for {symbol}")
         raw = payload[symbol]
-        material = dict(raw.get("material", {}))
-        values = {
-            "spread_bps": raw.get("spread_bps"),
-            "slippage_bps": raw.get("slippage_bps"),
-            "commission_bps": raw.get("commission_bps"),
-            "carry_bps_per_day": raw.get("carry_bps_per_day"),
-        }
-        for name, value in values.items():
+        raw_material = dict(raw.get("material") or {})
+        # Fail closed: an omitted key is treated as material, not as a free
+        # cost. To opt out, set the flag to false explicitly.
+        unknown = set(raw_material).difference(COST_FIELDS)
+        if unknown:
+            raise CostError(f"{symbol} has unknown material cost keys: {sorted(unknown)}")
+        material = {name: bool(raw_material.get(name, True)) for name in COST_FIELDS}
+
+        values: dict[str, float] = {}
+        missing: list[str] = []
+        for name, field in COST_FIELDS.items():
+            value = raw.get(field)
             if value is None:
-                if material.get(name.replace("_bps_per_day", "").replace("_bps", ""), False):
-                    raise CostError(f"{symbol} is missing material cost input {name!r}")
+                if material.get(name, False):
+                    missing.append(name)
+                values[field] = 0.0
                 continue
-            if float(value) < 0:
-                raise CostError(f"{symbol} cost {name!r} cannot be negative")
+            number = float(value)
+            # Carry is signed: positive is a cost, negative is a credit.
+            if number < 0 and name != "carry":
+                raise CostError(f"{symbol} cost {field!r} cannot be negative")
+            values[field] = number
+
         return cls(
             symbol=symbol,
             currency=str(raw.get("currency", "")),
-            spread_bps=float(values["spread_bps"] or 0.0),
-            slippage_bps=float(values["slippage_bps"] or 0.0),
-            commission_bps=float(values["commission_bps"] or 0.0),
-            carry_bps_per_day=float(values["carry_bps_per_day"] or 0.0),
+            spread_bps=values["spread_bps"],
+            slippage_bps=values["slippage_bps"],
+            commission_bps=values["commission_bps"],
+            carry_bps_per_day=values["carry_bps_per_day"],
             material=material,
+            missing=tuple(missing),
         )
 
     @property
     def complete(self) -> bool:
-        required = {
-            "spread": self.spread_bps,
-            "slippage": self.slippage_bps,
-            "commission": self.commission_bps,
-            "carry": self.carry_bps_per_day,
-        }
-        return all(
-            required[name] is not None for name, is_material in self.material.items() if is_material
-        )
+        return not self.missing
 
     @property
     def missing_material(self) -> list[str]:
-        required = {
-            "spread": self.spread_bps,
-            "slippage": self.slippage_bps,
-            "commission": self.commission_bps,
-            "carry": self.carry_bps_per_day,
-        }
-        return [
-            name
-            for name, is_material in self.material.items()
-            if is_material and name not in required
-        ]
+        return list(self.missing)
 
     @property
     def fee_percent(self) -> float:
@@ -102,6 +103,7 @@ class CostModel:
             "commission_bps": self.commission_bps,
             "carry_bps_per_day": self.carry_bps_per_day,
             "material": dict(self.material),
+            "missing": list(self.missing),
             "complete": self.complete,
             "price_impact_bps_per_side": self.price_impact_bps_per_side,
         }
@@ -122,6 +124,7 @@ class CostModel:
             commission_bps=self.commission_bps * commission_multiplier,
             carry_bps_per_day=self.carry_bps_per_day * carry_multiplier,
             material=dict(self.material),
+            missing=tuple(self.missing),
         )
 
 

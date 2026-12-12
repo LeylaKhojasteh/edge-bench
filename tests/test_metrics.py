@@ -76,6 +76,27 @@ def test_largest_day_share_is_removed():
     assert math.isfinite(metrics["expectancy"])
 
 
+def test_daily_sharpe_uses_the_asset_calendar():
+    trades = pd.DataFrame(
+        {
+            "exit_fill_time": pd.to_datetime(
+                ["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06"]
+            ),
+            "net_pnl": [10.0, -5.0, 8.0, -2.0, 4.0],
+        }
+    )
+    common = dict(
+        initial_cash=1000.0,
+        test_start=pd.Timestamp("2024-01-01"),
+        test_end=pd.Timestamp("2024-01-06"),
+    )
+    crypto = _annual_metrics(trades, annualization_periods=365.0, **common)
+    fx = _annual_metrics(trades, annualization_periods=252.0, **common)
+    assert crypto["sharpe"] is not None
+    assert fx["sharpe"] is not None
+    assert crypto["sharpe"] == pytest.approx(fx["sharpe"] * math.sqrt(365 / 252))
+
+
 def test_annual_criteria_apply_at_365_calendar_days():
     settings = load_settings()
     model = CostModel(

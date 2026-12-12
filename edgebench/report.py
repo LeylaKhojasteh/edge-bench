@@ -129,6 +129,9 @@ def write_report(run_json: Path, output: Path) -> Path:
         ]
     )
     if payload.get("mode") == "optimize":
+        search = verdict.get("search") or {}
+        if search.get("trials"):
+            summary_rows.append(("Search", f"Best of {int(search['trials'])} trials"))
         summary_rows.extend(
             [
                 (

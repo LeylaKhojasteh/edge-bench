@@ -26,3 +26,8 @@ def test_optimize_creates_three_test_folds(context: ResearchContext, temp_output
     }
     assert payload["train_summary"]["trades"] >= 0
     assert payload["summary"]["trades"] >= 0
+    assert payload["validation"]["verdict"]["search"]["trials"] == 4
+    assert payload["validation"]["verdict"]["search"]["label"] == "Best of 4 trials"
+    assert payload["summary"]["trades"] == sum(
+        fold["trades"] for fold in payload["validation"]["folds"]
+    )

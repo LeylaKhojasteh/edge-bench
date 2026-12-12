@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -375,23 +375,6 @@ def _write_run(
     return directory
 
 
-def _weighted_fold_metric(fold_metrics: list[dict[str, Any]], name: str) -> float | None:
-    values: list[tuple[float, float]] = []
-    for metric in fold_metrics:
-        rows = {row.get("name"): row.get("value") for row in (metric.get("pybroker") or [])}
-        value = rows.get(name)
-        if value is None:
-            continue
-        weight = max(float(metric.get("trades") or 0), 0.0)
-        values.append((weight, float(value)))
-    if not values:
-        return None
-    total_weight = sum(weight for weight, _ in values)
-    if total_weight <= 0:
-        return sum(value for _, value in values) / len(values)
-    return sum(weight * value for weight, value in values) / total_weight
-
-
 def _apply_instrument_leverage(context: ResearchContext, symbols: list[str]) -> None:
     """Apply per-instrument leverage; mixed portfolios keep the configured value."""
 
@@ -503,7 +486,19 @@ def run_backtest_job(
     return run_id, payload
 
 
-def _train_and_fold_trades(
+def _tag_folds(trades: pd.DataFrame, split: Mapping[str, Any]) -> pd.DataFrame:
+    if trades.empty:
+        return trades
+    tagged = trades.copy()
+    tagged["fold_id"] = "test"
+    fill_times = pd.to_datetime(tagged["fill_time"])
+    for fold in split["folds"]:
+        mask = (fill_times >= fold["start"]) & (fill_times <= fold["end"])
+        tagged.loc[mask, "fold_id"] = fold["fold_id"]
+    return tagged
+
+
+def _train_and_test_trades(
     *,
     context: ResearchContext,
     panel: BarPanel,
@@ -514,7 +509,8 @@ def _train_and_fold_trades(
     symbols: tuple[str, ...],
     timeframe: str,
     run_id: str,
-) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Run one continuous OOS test backtest and keep folds only for attribution."""
     frame = panel.frame
     initial_cash = float(context.settings["sizing"]["initial_cash"])
     multipliers = {
@@ -545,63 +541,36 @@ def _train_and_fold_trades(
     )
     train_summary = summary_metrics(train_trades, initial_cash)
 
-    parts = [train_trades]
-    fold_metrics: list[dict[str, Any]] = []
-    for fold in split["folds"]:
-        index_start = int(frame.index[frame["date"] >= fold["start"]][0])
-        index_end = int(frame.index[frame["date"] <= fold["end"]][-1])
-        warmup_start = max(0, index_start - max(spec.warmup, 2))
-        fold_slice = frame.iloc[warmup_start : index_end + 1].reset_index(drop=True)
-        result = run_backtest(
-            fold_slice,
-            spec,
-            symbols=symbols,
-            timeframe=timeframe,
-            settings=context.settings,
-            costs=models,
-            params=best_params,
-            start=fold_slice["date"].iloc[0],
-            end=fold["end"],
-            trade_start=fold["start"],
-            trade_end=fold["end"],
-        )
-        fold_trades = build_trades(
-            result,
-            fold_slice,
-            run_id=run_id,
-            fold_id=fold["fold_id"],
-            symbols=symbols,
-            costs=models,
-            multipliers=multipliers,
-        )
-        parts.append(fold_trades)
-        fold_summary = summary_metrics(fold_trades, initial_cash)
-        fold_pybroker = _metrics_payload(result)
-        fold_values = {row["name"]: row["value"] for row in fold_pybroker}
-        if "max_drawdown" in fold_values:
-            fold_summary["max_drawdown"] = abs(float(fold_values["max_drawdown"]))
-        if "max_drawdown_pct" in fold_values:
-            fold_summary["max_drawdown_pct"] = abs(float(fold_values["max_drawdown_pct"]))
-        fold_metrics.append(
-            {
-                "fold_id": fold["fold_id"],
-                "start": fold["start"].isoformat(),
-                "end": fold["end"].isoformat(),
-                "trades": fold_summary["trades"],
-                "net_pnl": fold_summary["net_pnl"],
-                "max_drawdown": fold_summary["max_drawdown"],
-                "max_drawdown_pct": fold_summary["max_drawdown_pct"],
-                "pybroker": fold_pybroker,
-            }
-        )
-    all_trades = concat_trades(parts)
-    test_parts = [
-        part
-        for part in parts
-        if not part.empty and str(part["fold_id"].iloc[0]).startswith("test_")
-    ]
-    test_trades = concat_trades(test_parts)
-    return all_trades, test_trades, train_summary, fold_metrics
+    test_start = pd.Timestamp(split["test_start"])
+    test_end = pd.Timestamp(split["test_end"])
+    index_start = int(frame.index[frame["date"] >= test_start][0])
+    warmup_start = max(0, index_start - max(spec.warmup, 2))
+    test_slice = frame.iloc[warmup_start:]
+    test_slice = test_slice[test_slice["date"] <= test_end].reset_index(drop=True)
+    test_result = run_backtest(
+        test_slice,
+        spec,
+        symbols=symbols,
+        timeframe=timeframe,
+        settings=context.settings,
+        costs=models,
+        params=best_params,
+        start=test_slice["date"].iloc[0],
+        end=test_end,
+        trade_start=test_start,
+    )
+    test_trades = build_trades(
+        test_result,
+        test_slice,
+        run_id=run_id,
+        fold_id="test",
+        symbols=symbols,
+        costs=models,
+        multipliers=multipliers,
+    )
+    test_trades = _tag_folds(test_trades, split)
+    all_trades = concat_trades([train_trades, test_trades])
+    return all_trades, test_trades, train_summary
 
 
 def run_optimize_job(
@@ -667,7 +636,7 @@ def run_optimize_job(
         test_folds=fold_count,
     )
     run_id = _new_run_id()
-    all_trades, test_trades, train_summary, fold_metrics = _train_and_fold_trades(
+    all_trades, test_trades, train_summary = _train_and_test_trades(
         context=context,
         panel=panel,
         spec=spec,
@@ -690,19 +659,6 @@ def run_optimize_job(
         else:
             initial_cash = float(context.settings["sizing"]["initial_cash"])
             loss_limit = initial_cash * float(loss_pct)
-    fold_drawdowns = [
-        float(metric["max_drawdown_pct"])
-        for metric in fold_metrics
-        if metric.get("max_drawdown_pct") is not None
-    ]
-    equity_drawdown_pct = max(fold_drawdowns) if fold_drawdowns else None
-    equity_drawdown_amount = None
-    if equity_drawdown_pct is not None:
-        worst_fold = max(
-            fold_metrics,
-            key=lambda metric: float(metric.get("max_drawdown_pct") or 0.0),
-        )
-        equity_drawdown_amount = float(worst_fold.get("max_drawdown") or 0.0)
     validation = validate_trades(
         test_trades,
         panel.frame,
@@ -711,16 +667,14 @@ def run_optimize_job(
         settings=context.settings,
         timeframe=timeframe,
         max_tolerable_loss=loss_limit,
-        max_drawdown_pct=equity_drawdown_pct,
-        max_drawdown_amount=equity_drawdown_amount,
-        sharpe_override=_weighted_fold_metric(fold_metrics, "sharpe"),
-        sortino_override=_weighted_fold_metric(fold_metrics, "sortino"),
+        symbols=symbol_list,
     )
+    trial_count = int(trials or context.settings["optimize"]["trials"])
+    validation["verdict"]["search"] = {
+        "trials": trial_count,
+        "label": f"Best of {trial_count} trials",
+    }
     summary = summary_metrics(test_trades, float(context.settings["sizing"]["initial_cash"]))
-    if equity_drawdown_pct is not None:
-        summary["max_drawdown_pct"] = equity_drawdown_pct
-    if equity_drawdown_amount is not None:
-        summary["max_drawdown"] = equity_drawdown_amount
     payload = _run_payload(
         run_id=run_id,
         mode="optimize",
@@ -738,7 +692,7 @@ def run_optimize_job(
         validation=validation,
         optimization={
             "sampler": str(sampler or context.settings["optimize"]["sampler"]),
-            "trials": int(trials or context.settings["optimize"]["trials"]),
+            "trials": trial_count,
             "best_params": outcome.best_params,
             "best_internal_params": outcome.internal_params,
             "best_score": outcome.best_score,
@@ -749,12 +703,12 @@ def run_optimize_job(
             "window_results": _window_payload(outcome.result, spec),
             "note": (
                 f"Parameters are optimized on the first {training_fraction:.0%} "
-                f"and scored on {fold_count} sequential test folds."
+                f"and scored on one continuous test run, with {fold_count} fold windows "
+                "kept for attribution."
             ),
         },
         train_summary=train_summary,
         pybroker_metrics=_metrics_payload(outcome.result.result),
-        fold_metrics=fold_metrics,
         bootstrap=_bootstrap_payload(outcome.result.result),
     )
     _write_run(context, payload, all_trades, outcome.result.result)

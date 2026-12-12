@@ -11,6 +11,7 @@ from pybroker import Strategy
 
 from edgebench.config import TIMEFRAME_MINUTES
 from edgebench.costs import CostModel
+from edgebench.labels import bars_per_year
 from edgebench.trades import net_after_stress, summary_metrics
 
 STATUS_PAPER = "PAPER-TEST"
@@ -195,6 +196,7 @@ def _annual_metrics(
     initial_cash: float,
     test_start: Any,
     test_end: Any,
+    annualization_periods: float = 252.0,
 ) -> dict[str, Any]:
     start = pd.Timestamp(test_start)
     end = pd.Timestamp(test_end)
@@ -226,8 +228,9 @@ def _annual_metrics(
     std = float(returns.std(ddof=1)) if len(returns) > 1 else 0.0
     downside = returns[returns < 0]
     downside_std = float(downside.std(ddof=1)) if len(downside) > 1 else 0.0
-    sharpe = float(mean / std * np.sqrt(252.0)) if std > 0 else None
-    sortino = float(mean / downside_std * np.sqrt(252.0)) if downside_std > 0 else None
+    annualization = float(annualization_periods)
+    sharpe = float(mean / std * np.sqrt(annualization)) if std > 0 else None
+    sortino = float(mean / downside_std * np.sqrt(annualization)) if downside_std > 0 else None
     annual_profit_pct = float(trades["net_pnl"].sum()) / initial_cash / years * 100.0
     equity = initial_cash + daily.cumsum()
     peak = equity.cummax()
@@ -430,10 +433,7 @@ def validate_trades(
     settings: Mapping[str, Any],
     timeframe: str,
     max_tolerable_loss: float,
-    max_drawdown_pct: float | None = None,
-    max_drawdown_amount: float | None = None,
-    sharpe_override: float | None = None,
-    sortino_override: float | None = None,
+    symbols: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     stress = settings["validation"]["cost_stress"]
     initial_cash = float(settings["sizing"]["initial_cash"])
@@ -443,10 +443,6 @@ def validate_trades(
         & (pd.to_datetime(trades["fill_time"]) <= split["test_end"])
     ].copy()
     pooled = summary_metrics(test_trades, initial_cash)
-    if max_drawdown_pct is not None:
-        pooled["max_drawdown_pct"] = float(max_drawdown_pct)
-    if max_drawdown_amount is not None:
-        pooled["max_drawdown"] = float(max_drawdown_amount)
     stressed_trades = test_trades.copy()
     stressed_trades["net_pnl"] = net_after_stress(
         test_trades,
@@ -456,16 +452,14 @@ def validate_trades(
         carry_multiplier=float(stress.get("carry_multiplier", 1.0)),
     )
     stressed_pooled = summary_metrics(stressed_trades, initial_cash)
+    annualization_symbols = list(symbols) if symbols else [model.symbol]
     performance = _annual_metrics(
         test_trades,
         initial_cash=initial_cash,
         test_start=split["test_start"],
         test_end=split["test_end"],
+        annualization_periods=float(bars_per_year("1d", annualization_symbols)),
     )
-    if sharpe_override is not None:
-        performance["sharpe"] = float(sharpe_override)
-    if sortino_override is not None:
-        performance["sortino"] = float(sortino_override)
     verdict = decide(
         fold_rows=fold_rows,
         pooled=pooled,
