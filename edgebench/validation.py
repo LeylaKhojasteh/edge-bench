@@ -199,14 +199,14 @@ def _annual_metrics(
     annualization_periods: float = 252.0,
     equity: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
-    start = pd.Timestamp(test_start)
-    end = pd.Timestamp(test_end)
-    if start.tzinfo is not None:
-        start = start.tz_convert(None)
-    if end.tzinfo is not None:
-        end = end.tz_convert(None)
-    start = start.normalize()
-    end = end.normalize()
+    start_exact = pd.Timestamp(test_start)
+    end_exact = pd.Timestamp(test_end)
+    if start_exact.tzinfo is not None:
+        start_exact = start_exact.tz_convert(None)
+    if end_exact.tzinfo is not None:
+        end_exact = end_exact.tz_convert(None)
+    start = start_exact.normalize()
+    end = end_exact.normalize()
     calendar_days = max((end - start).days + 1, 1)
     years = calendar_days / 365.25
     if trades.empty:
@@ -234,7 +234,7 @@ def _annual_metrics(
         if "date" not in curve.columns:
             curve = curve.reset_index()
         curve["date"] = pd.to_datetime(curve["date"], utc=True).dt.tz_convert(None)
-        curve = curve[(curve["date"] >= start) & (curve["date"] <= end)]
+        curve = curve[(curve["date"] >= start_exact) & (curve["date"] <= end_exact)]
         curve = (
             curve.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
         )

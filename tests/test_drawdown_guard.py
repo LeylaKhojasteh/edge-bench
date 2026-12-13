@@ -216,6 +216,46 @@ def test_missing_equity_curve_is_inconclusive():
     assert any("equity curve is unavailable" in reason for reason in verdict["reasons"])
 
 
+def test_drawdown_includes_points_after_midnight_on_the_last_day():
+    trades = pd.DataFrame({"exit_fill_time": pd.to_datetime(["2024-01-02"]), "net_pnl": [0.0]})
+    equity = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-01 04:00", "2024-01-02 00:00", "2024-01-02 20:00"]),
+            "equity": [1000.0, 1100.0, 650.0],
+        }
+    )
+    metrics = _annual_metrics(
+        trades,
+        initial_cash=1000.0,
+        test_start=pd.Timestamp("2024-01-01 00:00"),
+        test_end=pd.Timestamp("2024-01-02 20:00"),
+        annualization_periods=365.0,
+        equity=equity,
+    )
+    assert metrics["max_drawdown"] == pytest.approx(450.0)
+    assert metrics["max_drawdown_pct"] == pytest.approx(450.0 / 1100.0 * 100.0)
+
+
+def test_drawdown_ignores_points_before_the_exact_test_start():
+    trades = pd.DataFrame({"exit_fill_time": pd.to_datetime(["2024-01-01"]), "net_pnl": [0.0]})
+    equity = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-01 00:00", "2024-01-01 12:00"]),
+            "equity": [500.0, 900.0],
+        }
+    )
+    metrics = _annual_metrics(
+        trades,
+        initial_cash=1000.0,
+        test_start=pd.Timestamp("2024-01-01 12:00"),
+        test_end=pd.Timestamp("2024-01-02 00:00"),
+        annualization_periods=365.0,
+        equity=equity,
+    )
+    assert metrics["max_drawdown"] == pytest.approx(100.0)
+    assert metrics["max_drawdown_pct"] == pytest.approx(10.0)
+
+
 def test_first_loss_is_measured_from_initial_capital():
     trades = pd.DataFrame(
         {
