@@ -19,7 +19,7 @@ def test_new_run_defaults_to_hourly():
     app.run(timeout=30)
     assert not app.exception
     assert app.selectbox(key="new_timeframe").value == "1h"
-    assert app.selectbox(key="new_strategy").value == "ema_cross"
+    assert app.selectbox(key="new_strategy").value
     assert app.selectbox(key="new_position_mode").value == "default"
     assert app.selectbox(key="new_symbol").value == "BTCUSDT"
 

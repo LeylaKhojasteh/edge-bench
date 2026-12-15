@@ -717,11 +717,7 @@ def _verdict_summary(payload: dict[str, Any]) -> str:
     return str(_verdict(payload).get("summary", "No summary was recorded."))
 
 
-STRATEGY_LABELS = {
-    "ema_cross": "EMA Cross",
-    "ema_cross_ls": "EMA Cross Long/Short",
-    "rsi_reversion": "RSI Reversion",
-}
+STRATEGY_LABELS: dict[str, str] = {}
 MODE_LABELS = {
     "backtest": "Backtest",
     "optimize": "Optimize",
@@ -743,6 +739,17 @@ def _run_label(payload: dict[str, Any]) -> str:
             rendered.append(f"{key}={format_param(value)}")
         parts.append(", ".join(rendered))
     return " / ".join(part for part in parts if part.strip())
+
+
+def _run_scope(payload: dict[str, Any]) -> str:
+    mode = MODE_LABELS.get(str(payload.get("mode", "")), str(payload.get("mode", "")).title())
+    symbols = ", ".join(
+        str(symbol) for symbol in (payload.get("symbols") or [payload.get("symbol", "")]) if symbol
+    )
+    timeframe = str(payload.get("timeframe", ""))
+    start = _stamp(payload.get("start"))
+    end = _stamp(payload.get("end"))
+    return f"{translate_text(mode)} · {symbols} · {timeframe} · {start} → {end}"
 
 
 def _row_label(row: dict[str, Any]) -> str:
@@ -1381,6 +1388,7 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
         f"""
         <div class="eyebrow">Run detail</div>
         <div class="section-title">{html.escape(_run_label(payload))}</div>
+        <div class="small-muted">{html.escape(_run_scope(payload))}</div>
         <div class="small-muted">{html.escape(run_id)} · {html.escape(_created(payload.get("created_at")))}</div>
         """,
         unsafe_allow_html=True,
@@ -2216,11 +2224,23 @@ def _render_runs() -> None:
     )
     run_ids = [str(row["run_id"]) for row in runs]
     labels = {str(row["run_id"]): _row_label(row) for row in runs}
+    payloads = {str(row["run_id"]): _load_run(str(row["run_id"])) or {} for row in runs}
 
     visible = pd.DataFrame(
         {
             "Created": [_created(row.get("created_at")) for row in runs],
+            "Mode": [
+                translate_text(
+                    MODE_LABELS.get(str(row.get("mode", "")), str(row.get("mode", "")).title())
+                )
+                for row in runs
+            ],
             "Name": [_row_label(row) for row in runs],
+            "Period": [
+                f"{_stamp(payloads[str(row['run_id'])].get('start'))} → "
+                f"{_stamp(payloads[str(row['run_id'])].get('end'))}"
+                for row in runs
+            ],
             "ID": [str(row.get("run_id", ""))[2:8] for row in runs],
             "Trades": [row.get("trades") for row in runs],
             "Net": [row.get("net_pnl") for row in runs],

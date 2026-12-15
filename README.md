@@ -52,8 +52,10 @@ python -m edgebench serve
 The UI opens at `http://127.0.0.1:8501`. A first experiment can also run from the terminal:
 
 ```powershell
-python -m edgebench optimize --symbol BTCUSDT --timeframe 1h --strategy ema_cross --start 2024-01-01 --end 2026-06-30 --trials 100 --folds 3
+python -m edgebench optimize --symbol BTCUSDT --timeframe 1h --strategy YOUR_STRATEGY --start 2024-01-01 --end 2026-06-30 --trials 100 --folds 3
 ```
+
+Strategy names and parameter names are local to your own catalog. The repository does not publish or list private setups.
 
 ## How a run works
 
@@ -97,7 +99,7 @@ Strategies are Python plugins in `strategies/`. They appear in both the UI and C
 Parameters can be passed directly:
 
 ```powershell
-python -m edgebench backtest --symbol BTCUSDT --timeframe 1h --strategy ema_cross --param fast=9 --param slow=20
+python -m edgebench backtest --symbol BTCUSDT --timeframe 1h --strategy YOUR_STRATEGY --param YOUR_PARAM=VALUE
 ```
 
 `--root` lets you use a separate workspace with its own `config` and `data` folders. Run `python -m edgebench backtest --help` for execution flags.
@@ -127,7 +129,7 @@ The **Data** page shows a green check or red cross for every dataset, plus its d
 | **Needs more data** (`INCONCLUSIVE`) | Evidence is not admissible yet: too few trades, weak coverage, high concentration, or incomplete costs. |
 | **No verdict** (`UNSCORED`) | A single-range backtest or raw walkforward. Useful for inspection, not the guarded decision. |
 
-The guards cover minimum trades per fold, positive folds, active-day coverage, single-trade concentration, complete cost inputs, base and stressed expectancy, mark-to-market maximum drawdown, annualized profit and trade count, Sharpe, and optional Sortino/Calmar. Sharpe and drawdown come from the continuous test-period equity curve; the drawdown guard uses every recorded equity point inside the exact test start/end timestamps (not only daily closes) and the percent decline from the running peak by default, so open-position losses count. Daily dates are used only for the Sharpe series and calendar window. Folds are for stability. All thresholds live in Settings.
+The guards cover minimum trades per fold, positive folds, active-day coverage, single-trade concentration, complete cost inputs, base and stressed expectancy, mark-to-market maximum drawdown, annualized profit and trade count, Sharpe, and optional Sortino/Calmar. Sharpe and drawdown come from the continuous test-period PyBroker `market_value` curve, which includes unrealized short PnL. If that curve is unavailable, the Optimize verdict is `INCONCLUSIVE`; the code does not fall back to `equity` because that can hide an open short loss. The drawdown guard uses every recorded point inside the exact test start/end timestamps (not only daily closes) and the percent decline from the running peak by default, so open-position losses count. Daily dates are used only for the Sharpe series and calendar window. Candidate decisions require a single optimization window. Folds are for stability. All thresholds live in Settings.
 
 ## Outputs
 

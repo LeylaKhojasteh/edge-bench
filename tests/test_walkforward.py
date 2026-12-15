@@ -9,7 +9,7 @@ def test_walkforward_stores_window_details(context: ResearchContext, temp_output
     run_id, payload = run_walkforward_job(
         symbols=["BTCUSDT"],
         timeframe="1h",
-        strategy="ema_cross",
+        strategy="fixture_trend",
         params={"fast": 9, "slow": 20},
         start="2024-01-01",
         end="2024-06-30",

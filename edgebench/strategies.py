@@ -411,11 +411,7 @@ def _build_ema_cross_ls(
     )
 
 
-_BUILDERS: dict[str, Callable[..., StrategySpec]] = {
-    "ema_cross": _build_ema_cross,
-    "ema_cross_ls": _build_ema_cross_ls,
-    "rsi_reversion": _build_rsi_reversion,
-}
+_BUILDERS: dict[str, Callable[..., StrategySpec]] = {}
 
 
 def build_strategy(

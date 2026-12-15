@@ -160,11 +160,7 @@ def _equity(trades: pd.DataFrame, initial_cash: float) -> pd.DataFrame:
     )
 
 
-STRATEGY_LABELS = {
-    "ema_cross": "EMA Cross",
-    "ema_cross_ls": "EMA Cross Long/Short",
-    "rsi_reversion": "RSI Reversion",
-}
+STRATEGY_LABELS: dict[str, str] = {}
 MODE_LABELS = {
     "backtest": "Backtest",
     "optimize": "Optimize",
@@ -500,15 +496,21 @@ def _tag_folds(trades: pd.DataFrame, split: Mapping[str, Any]) -> pd.DataFrame:
 
 def _portfolio_equity(result: Any) -> pd.DataFrame | None:
     frame = getattr(result, "portfolio", None)
-    if frame is None or frame.empty or "equity" not in frame:
+    if frame is None or frame.empty:
         return None
     curve = frame.copy()
     if "date" not in curve.columns:
         curve = curve.reset_index()
     if "date" not in curve.columns:
         return None
+    # PyBroker's ``equity`` holds open shorts at cost. ``market_value`` adds
+    # their unrealized PnL, so it is the only safe account value for risk
+    # metrics. Do not fall back to ``equity``: for a short strategy that can
+    # silently hide an open loss and produce a false Candidate.
+    if "market_value" not in curve.columns:
+        return None
     curve["date"] = pd.to_datetime(curve["date"], utc=True).dt.tz_convert(None)
-    return curve[["date", "equity"]]
+    return curve[["date", "market_value"]].rename(columns={"market_value": "equity"})
 
 
 def _train_and_test_trades(
@@ -629,6 +631,7 @@ def run_optimize_job(
     fold_count = int(
         test_folds if test_folds is not None else context.settings["validation"]["test_folds"]
     )
+    optimization_windows = int(opt_windows or context.settings["optimize"].get("windows", 1))
     outcome: OptimizationOutcome = run_optimize(
         panel.pybroker_frame(),
         spec,
@@ -685,6 +688,7 @@ def run_optimize_job(
         max_tolerable_loss_pct=loss_limit_pct,
         symbols=symbol_list,
         equity=_portfolio_equity(test_result),
+        optimization_windows=optimization_windows,
     )
     trial_count = int(trials or context.settings["optimize"]["trials"])
     validation["verdict"]["search"] = {
@@ -720,7 +724,7 @@ def run_optimize_job(
             "train_fraction": training_fraction,
             "test_folds": fold_count,
             "score": str(score or context.settings["optimize"].get("score", "return_drawdown")),
-            "windows": int(opt_windows or context.settings["optimize"].get("windows", 1)),
+            "windows": optimization_windows,
             "window_results": _window_payload(outcome.result, spec),
             "note": (
                 f"Parameters are optimized on the first {training_fraction:.0%} "

@@ -51,13 +51,7 @@ def _label(payload: dict[str, Any]) -> str:
     label = payload.get("label")
     if label:
         return str(label)
-    strategy = {
-        "ema_cross": "EMA Cross",
-        "ema_cross_ls": "EMA Cross Long/Short",
-        "rsi_reversion": "RSI Reversion",
-    }.get(
-        str(payload.get("strategy", "")), str(payload.get("strategy", "")).replace("_", " ").title()
-    )
+    strategy = str(payload.get("strategy", "")).replace("_", " ").title()
     mode = str(payload.get("mode", "")).title()
     parts = [f"{payload.get('symbol', '')} {payload.get('timeframe', '')}", strategy, mode]
     params = payload.get("params") or {}

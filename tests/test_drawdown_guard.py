@@ -1,13 +1,44 @@
 from __future__ import annotations
 
 import copy
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from edgebench.config import load_settings
 from edgebench.costs import CostModel
+from edgebench.research import _portfolio_equity
 from edgebench.validation import _annual_metrics, validate_trades
+
+
+def test_portfolio_curve_uses_market_value_for_short_unrealized_pnl():
+    result = SimpleNamespace(
+        portfolio=pd.DataFrame(
+            {
+                "date": pd.to_datetime(
+                    ["2024-01-01 00:00", "2024-01-01 04:00", "2024-01-01 08:00"]
+                ),
+                "equity": [1000.0, 1000.0, 1000.0],
+                "market_value": [1000.0, 600.0, 1000.0],
+            }
+        )
+    )
+    curve = _portfolio_equity(result)
+    assert curve is not None
+    assert curve["equity"].tolist() == [1000.0, 600.0, 1000.0]
+
+
+def test_portfolio_curve_fails_closed_without_market_value():
+    result = SimpleNamespace(
+        portfolio=pd.DataFrame(
+            {
+                "date": pd.to_datetime(["2024-01-01 00:00"]),
+                "equity": [1000.0],
+            }
+        )
+    )
+    assert _portfolio_equity(result) is None
 
 
 def _case(
@@ -18,6 +49,7 @@ def _case(
     max_tolerable_loss_pct: float | None = 0.40,
     with_equity: bool = True,
     equity_override: pd.DataFrame | None = None,
+    optimization_windows: int = 1,
 ) -> dict:
     settings = copy.deepcopy(load_settings())
     settings["validation"].update(
@@ -131,6 +163,7 @@ def _case(
         max_tolerable_loss_pct=max_tolerable_loss_pct,
         symbols=["BTCUSDT"],
         equity=equity,
+        optimization_windows=optimization_windows,
     )
     return validation
 
@@ -191,6 +224,14 @@ def test_drawdown_exactly_at_the_percentage_limit_is_allowed():
     verdict = validation["verdict"]
     assert verdict["drawdown"]["pct"] == pytest.approx(40.0)
     assert verdict["status"] == "PAPER-TEST"
+
+
+def test_multi_window_optimization_is_inconclusive():
+    validation = _case(peak=1100.0, trough=660.0, optimization_windows=2)
+    verdict = validation["verdict"]
+    assert verdict["status"] == "INCONCLUSIVE"
+    assert verdict["criteria"]["single optimization window"] is False
+    assert any("opt_windows=1" in reason for reason in verdict["reasons"])
 
 
 def test_explicit_dollar_limit_takes_priority_over_percentage():

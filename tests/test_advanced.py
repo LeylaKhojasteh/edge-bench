@@ -12,7 +12,7 @@ def test_stops_bootstrap_and_result_artifacts(context: ResearchContext, temp_out
     run_id, payload = run_backtest_job(
         symbols=["BTCUSDT"],
         timeframe="1h",
-        strategy="ema_cross",
+        strategy="fixture_trend",
         start="2024-01-01",
         end="2024-03-31",
         context=context,

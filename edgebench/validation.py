@@ -317,6 +317,7 @@ def decide(
     max_tolerable_loss: float | None = None,
     max_tolerable_loss_pct: float | None = None,
     drawdown_available: bool = True,
+    optimization_windows: int = 1,
 ) -> dict[str, Any]:
     rules = settings["validation"]
     min_trades = int(rules["min_trades_per_test_fold"])
@@ -369,6 +370,7 @@ def decide(
         "coverage adequate": coverage_ok,
         "concentration acceptable": concentration_ok,
         "mark-to-market drawdown curve available": drawdown_available,
+        "single optimization window": int(optimization_windows) == 1,
     }
     economic = {
         "pooled base expectancy > 0": base_ok,
@@ -434,6 +436,12 @@ def decide(
         reasons.append(f"Calmar {_fmt(calmar, 2)} is below the {_fmt(min_calmar, 2)} minimum.")
     if positive_folds < min_positive:
         reasons.append(f"Only {positive_folds} of {len(fold_rows)} test folds are positive.")
+    if int(optimization_windows) != 1:
+        reasons.append(
+            "Candidate decisions require opt_windows=1; multi-window optimization "
+            "returns the last window's parameters and its training data can overlap "
+            "the OOS test range."
+        )
     if not drawdown_available:
         reasons.append(
             "The mark-to-market equity curve is unavailable, so the drawdown guard "
@@ -469,6 +477,7 @@ def decide(
         "max_tolerable_loss": max_tolerable_loss,
         "max_tolerable_loss_pct": max_tolerable_loss_pct,
         "max_tolerable_loss_mode": loss_mode,
+        "optimization_windows": int(optimization_windows),
         "drawdown": {
             "amount": drawdown_amount,
             "pct": drawdown_pct,
@@ -496,6 +505,7 @@ def decide(
             "max_tolerable_loss": max_tolerable_loss,
             "max_tolerable_loss_pct": max_tolerable_loss_pct,
             "max_tolerable_loss_mode": loss_mode,
+            "optimization_windows": int(optimization_windows),
             "require_complete_costs": True,
             "require_positive_base": True,
             "require_positive_stressed": True,
@@ -515,6 +525,7 @@ def validate_trades(
     max_tolerable_loss_pct: float | None = None,
     symbols: Sequence[str] | None = None,
     equity: pd.DataFrame | None = None,
+    optimization_windows: int = 1,
 ) -> dict[str, Any]:
     stress = settings["validation"]["cost_stress"]
     initial_cash = float(settings["sizing"]["initial_cash"])
@@ -556,6 +567,7 @@ def validate_trades(
         max_tolerable_loss=max_tolerable_loss,
         max_tolerable_loss_pct=max_tolerable_loss_pct,
         drawdown_available=drawdown_available,
+        optimization_windows=optimization_windows,
         annual_profit_pct=float(performance["annual_profit_pct"]),
         annual_trades=float(performance["annual_trades"]),
         annual_years=float(performance["years"]),

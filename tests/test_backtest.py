@@ -11,7 +11,7 @@ def test_backtest_writes_canonical_run(context: ResearchContext, temp_output: Pa
     run_id, payload = run_backtest_job(
         symbols=["BTCUSDT"],
         timeframe="1h",
-        strategy="ema_cross",
+        strategy="fixture_trend",
         params={"fast": 9, "slow": 20},
         start="2024-01-01",
         end="2024-03-31",
@@ -49,7 +49,7 @@ def test_backtest_honours_date_range(context: ResearchContext, temp_output: Path
     run_id, payload = run_backtest_job(
         symbols=["BTCUSDT"],
         timeframe="1h",
-        strategy="ema_cross",
+        strategy="fixture_trend",
         params={"fast": 9, "slow": 20},
         start="2024-02-01",
         end="2024-02-29",

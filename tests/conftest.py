@@ -8,6 +8,22 @@ import pytest
 from edgebench.config import PROJECT_ROOT
 from edgebench.engine import configure_output, reset_registry
 from edgebench.research import ResearchContext
+from edgebench.strategies import _build_ema_cross_ls, register_strategy
+
+FIXTURE_STRATEGY = {
+    "name": "fixture_trend",
+    "display_name": "Fixture Trend",
+    "description": "Neutral test-only trend strategy.",
+    "params": [
+        {"name": "fast", "default": 9, "low": 2, "high": 50, "step": 1},
+        {"name": "slow", "default": 20, "low": 3, "high": 200, "step": 1},
+    ],
+    "warmup": 25,
+}
+
+
+def _install_fixture_strategy() -> None:
+    register_strategy(FIXTURE_STRATEGY)(_build_ema_cross_ls)
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +37,9 @@ def quiet_pybroker():
 @pytest.fixture()
 def context() -> ResearchContext:
     base = ResearchContext.load(PROJECT_ROOT)
+    _install_fixture_strategy()
+    strategies = dict(base.strategies)
+    strategies[FIXTURE_STRATEGY["name"]] = FIXTURE_STRATEGY
     settings = copy.deepcopy(base.settings)
     settings["sizing"].update(
         {
@@ -38,7 +57,7 @@ def context() -> ResearchContext:
     return ResearchContext(
         settings=settings,
         costs=base.costs,
-        strategies=base.strategies,
+        strategies=strategies,
         instruments=base.instruments,
         root=base.root,
     )

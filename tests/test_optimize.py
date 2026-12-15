@@ -9,7 +9,7 @@ def test_optimize_creates_three_test_folds(context: ResearchContext, temp_output
     run_id, payload = run_optimize_job(
         symbols=["BTCUSDT"],
         timeframe="1h",
-        strategy="ema_cross",
+        strategy="fixture_trend",
         start="2024-01-01",
         end="2024-12-31",
         trials=4,
