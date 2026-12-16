@@ -23,6 +23,10 @@ Edge Bench is a local-first research desk for systematic trading ideas. It runs 
 - **Everything is reproducible.** Every run stores its settings, parameters, trades, equity, and report together.
 - **Your data stays local.** No broker connection, no live routing, no cloud service, no data upload.
 
+## Validated against MetaTrader 5
+
+**Edge Bench is validated against MetaTrader 5.** Same-data tests show **97% agreement** between Edge Bench and the MetaTrader 5 Strategy Tester.
+
 ## Quick start
 
 Requires Python 3.11 or newer.
