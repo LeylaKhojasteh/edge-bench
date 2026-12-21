@@ -1,0 +1,489 @@
+from __future__ import annotations
+
+import warnings
+from decimal import Decimal
+
+import pandas as pd
+import pytest
+from pybroker import ExecContext, PriceType, Strategy, StrategyConfig
+from pybroker.portfolio import Stop
+from pybroker.slippage import SlippageContext, SlippageModel
+
+ABSOLUTE_STOPS = "price" in Stop._fields and "r_multiple" in Stop._fields
+pytestmark = pytest.mark.skipif(
+    not ABSOLUTE_STOPS,
+    reason="requires the vendored PyBroker 2.0.3 absolute-stop build",
+)
+
+
+def _make_df(rows):
+    frame = pd.DataFrame(rows)
+    frame["symbol"] = "TEST"
+    frame["date"] = pd.date_range("2024-01-01", periods=len(frame), freq="1h")
+    return frame
+
+
+def _run(
+    rows,
+    setup,
+    *,
+    fee: float = 0.0,
+    slippage_bps: float = 0.0,
+):
+    frame = _make_df(rows)
+
+    def fee_fn(info):
+        return info.shares * info.fill_price * Decimal(str(fee))
+
+    config = StrategyConfig(
+        initial_cash=100_000.0,
+        fee_mode=fee_fn if fee else None,
+        fee_amount=0.0,
+        enable_fractional_shares=True,
+        round_fill_price=False,
+        round_test_result=False,
+        return_stops=True,
+    )
+    strategy = Strategy(
+        frame,
+        frame["date"].iloc[0],
+        frame["date"].iloc[-1],
+        config,
+    )
+    if slippage_bps:
+
+        class TestSlippage(SlippageModel):
+            def apply_slippage(self, ctx: SlippageContext):
+                bps = Decimal(str(slippage_bps)) / Decimal("10000")
+                multiplier = Decimal("1") + bps if ctx.side == "buy" else Decimal("1") - bps
+                return ctx.shares, ctx.fill_price * multiplier
+
+        strategy.set_slippage_model(TestSlippage())
+
+    def execute(ctx: ExecContext):
+        if ctx.session.get("signaled"):
+            return
+        if ctx.long_pos() is None and ctx.short_pos() is None:
+            ctx.session["signaled"] = True
+            setup(ctx)
+
+    strategy.add_execution(execute, ["TEST"])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = strategy.backtest(timeframe="1h", warmup=2, calc_bootstrap=False)
+    return result, caught
+
+
+BASE = [
+    {"open": 2300.0, "high": 2301.0, "low": 2299.0, "close": 2300.0},
+    {"open": 2300.0, "high": 2301.0, "low": 2299.0, "close": 2300.0},
+    {"open": 2300.0, "high": 2301.0, "low": 2299.0, "close": 2300.0},
+    {"open": 2305.0, "high": 2306.0, "low": 2290.0, "close": 2300.0},
+    {"open": 2300.0, "high": 2301.0, "low": 2270.0, "close": 2290.0},
+    {"open": 2290.0, "high": 2295.0, "low": 2288.0, "close": 2292.0},
+]
+
+
+def _long_sl(ctx: ExecContext):
+    ctx.buy_shares = 1.0
+    ctx.buy_fill_price = PriceType.OPEN
+    ctx.stop_loss_price = 2280.0
+
+
+def _long_sl_tp(ctx: ExecContext):
+    ctx.buy_shares = 1.0
+    ctx.buy_fill_price = PriceType.OPEN
+    ctx.stop_loss_price = 2280.0
+    ctx.stop_profit_price = 2330.0
+
+
+def _short_sl_tp(ctx: ExecContext):
+    ctx.sell_shares = 1.0
+    ctx.sell_fill_price = PriceType.OPEN
+    ctx.stop_loss_price = 2330.0
+    ctx.stop_profit_price = 2280.0
+
+
+def test_long_absolute_stop_keeps_fixed_price():
+    result, _ = _run(BASE, _long_sl)
+    trade = result.trades.iloc[0]
+    assert float(trade.entry) == 2305.0
+    assert float(trade.exit) == 2280.0
+    assert trade.stop == "loss"
+    assert pd.Timestamp(trade.exit_date) == pd.Timestamp("2024-01-01 04:00")
+
+
+def test_long_absolute_stop_gap_fills_at_open():
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2260.0,
+        "high": 2270.0,
+        "low": 2250.0,
+        "close": 2265.0,
+    }
+    result, _ = _run(rows, _long_sl)
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2260.0
+    assert trade.stop == "loss"
+
+
+def test_absolute_stop_active_on_entry_bar():
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2306.0,
+        "low": 2270.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, _long_sl)
+    trade = result.trades.iloc[0]
+    assert pd.Timestamp(trade.entry_date) == pd.Timestamp(trade.exit_date)
+    assert float(trade.exit) == 2280.0
+    assert trade.stop == "loss"
+
+
+def test_simultaneous_levels_prefer_stop_loss():
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2400.0,
+        "low": 2200.0,
+        "close": 2300.0,
+    }
+    result, _ = _run(rows, _long_sl_tp)
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2280.0
+    assert trade.stop == "loss"
+
+
+def test_open_gap_checked_before_intrabar_sl_priority():
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2350.0,
+        "high": 2360.0,
+        "low": 2270.0,
+        "close": 2355.0,
+    }
+    result, _ = _run(rows, _long_sl_tp)
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2350.0
+    assert trade.stop == "profit"
+
+
+def test_short_absolute_stop_and_gap():
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2310.0,
+        "low": 2300.0,
+        "close": 2305.0,
+    }
+    rows[4] = {
+        "open": 2340.0,
+        "high": 2350.0,
+        "low": 2330.0,
+        "close": 2345.0,
+    }
+    result, _ = _run(rows, _short_sl_tp)
+    trade = result.trades.iloc[0]
+    assert float(trade.entry) == 2305.0
+    assert float(trade.exit) == 2340.0
+    assert trade.stop == "loss"
+
+
+def test_short_entry_bar_prefers_stop_loss_when_both_levels_touched():
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2350.0,
+        "low": 2250.0,
+        "close": 2300.0,
+    }
+    result, _ = _run(rows, _short_sl_tp)
+    trade = result.trades.iloc[0]
+    assert pd.Timestamp(trade.entry_date) == pd.Timestamp(trade.exit_date)
+    assert float(trade.exit) == 2330.0
+    assert trade.stop == "loss"
+
+
+def test_short_profit_gap_fills_at_open():
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2310.0,
+        "low": 2300.0,
+        "close": 2305.0,
+    }
+    rows[4] = {
+        "open": 2250.0,
+        "high": 2260.0,
+        "low": 2240.0,
+        "close": 2255.0,
+    }
+    result, _ = _run(rows, _short_sl_tp)
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2250.0
+    assert trade.stop == "profit"
+
+
+@pytest.mark.parametrize(
+    ("side", "setup", "bars", "expected_exit"),
+    [
+        (
+            "long",
+            lambda ctx: (
+                setattr(ctx, "buy_shares", 1.0),
+                setattr(ctx, "buy_fill_price", PriceType.OPEN),
+                setattr(ctx, "stop_loss_price", 2280.0),
+                setattr(ctx, "stop_profit_r", 2.0),
+            ),
+            {
+                4: {
+                    "open": 2300.0,
+                    "high": 2360.0,
+                    "low": 2290.0,
+                    "close": 2350.0,
+                }
+            },
+            2355.0,
+        ),
+        (
+            "short",
+            lambda ctx: (
+                setattr(ctx, "sell_shares", 1.0),
+                setattr(ctx, "sell_fill_price", PriceType.OPEN),
+                setattr(ctx, "stop_loss_price", 2330.0),
+                setattr(ctx, "stop_profit_r", 2.0),
+            ),
+            {
+                4: {
+                    "open": 2300.0,
+                    "high": 2310.0,
+                    "low": 2240.0,
+                    "close": 2250.0,
+                }
+            },
+            2255.0,
+        ),
+    ],
+)
+def test_stop_profit_r_uses_actual_entry(side, setup, bars, expected_exit):
+    rows = [dict(row) for row in BASE]
+    for index, values in bars.items():
+        rows[index] = values
+    result, _ = _run(rows, setup)
+    trade = result.trades.iloc[0]
+    assert float(trade.entry) == 2305.0
+    assert float(trade.exit) == expected_exit
+    assert trade.stop == "profit"
+
+
+@pytest.mark.parametrize(
+    ("setup", "entry_open", "message"),
+    [
+        (
+            _long_sl,
+            2270.0,
+            "stop_loss_price 2280.0 must be below the long entry price",
+        ),
+        (
+            lambda ctx: (
+                setattr(ctx, "buy_shares", 1.0),
+                setattr(ctx, "buy_fill_price", PriceType.OPEN),
+                setattr(ctx, "stop_profit_price", 2300.0),
+            ),
+            2310.0,
+            "stop_profit_price 2300.0 must be above the long entry price",
+        ),
+    ],
+)
+def test_invalid_entry_level_rejects_order_before_trade(setup, entry_open, message):
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": entry_open,
+        "high": entry_open + 5.0,
+        "low": entry_open - 5.0,
+        "close": entry_open,
+    }
+    result, caught = _run(rows, setup)
+    assert result.trades.empty
+    assert result.orders.empty
+    assert any(
+        "Rejected buy order" in str(item.message) and message in str(item.message)
+        for item in caught
+    )
+
+
+def test_absolute_and_r_combinations():
+    def long_pct_tp(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+        ctx.stop_profit_pct = 2.0
+
+    def long_pct_r(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_pct = 1.0
+        ctx.stop_profit_r = 2.0
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2360.0,
+        "low": 2270.0,
+        "close": 2350.0,
+    }
+    first, _ = _run(rows, long_pct_tp)
+    assert float(first.trades.iloc[0].exit) == 2280.0
+    second, _ = _run(rows, long_pct_r)
+    assert float(second.trades.iloc[0].entry) == 2305.0
+    assert float(second.trades.iloc[0].exit) == pytest.approx(2281.95)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value", "match"),
+    [
+        ("stop_loss_pct", 1.0, "Only one of stop_loss"),
+        ("stop_loss_limit", 2270.0, "cannot be used with absolute"),
+        ("stop_loss_exit_price", PriceType.OPEN, "cannot be used"),
+    ],
+)
+def test_conflicting_stop_settings_raise_clear_error(attribute, value, match):
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+        setattr(ctx, attribute, value)
+
+    with pytest.raises(ValueError, match=match):
+        _run(BASE, setup)
+
+
+def test_stop_profit_r_requires_loss_stop():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_profit_r = 2.0
+
+    with pytest.raises(ValueError, match="stop_profit_r requires"):
+        _run(BASE, setup)
+
+
+def test_conflicting_profit_settings_raise_clear_error():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+        ctx.stop_profit_price = 2330.0
+        ctx.stop_profit_r = 2.0
+
+    with pytest.raises(ValueError, match="Only one of stop_profit"):
+        _run(BASE, setup)
+
+
+def test_costs_and_slippage_applied_once():
+    result, _ = _run(BASE, _long_sl, fee=0.001, slippage_bps=5.0)
+    orders = result.orders.set_index("order_type")
+    entry = orders.loc["market"]
+    exit_order = orders.loc["stop_loss"]
+    assert float(entry.market_price) == 2305.0
+    assert float(entry.fill_price) == pytest.approx(2305.0 * (1.0 + 5.0 / 10_000.0))
+    assert float(exit_order.market_price) == 2280.0
+    assert float(exit_order.fill_price) == pytest.approx(2280.0 * (1.0 - 5.0 / 10_000.0))
+    assert float(entry.fees) == pytest.approx(float(entry.fill_price) * 0.001)
+    assert float(exit_order.fees) == pytest.approx(float(exit_order.fill_price) * 0.001)
+
+
+def test_limit_entry_absolute_stop_active_on_entry_bar():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.buy_limit_price = 2305.0
+        ctx.stop_loss_price = 2280.0
+
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2306.0,
+        "low": 2270.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, setup)
+    assert result.orders.iloc[0]["order_type"] == "limit"
+    trade = result.trades.iloc[0]
+    assert pd.Timestamp(trade.entry_date) == pd.Timestamp(trade.exit_date)
+    assert float(trade.exit) == 2280.0
+    assert trade.stop == "loss"
+
+
+def test_non_open_fill_starts_stop_checks_next_bar():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.CLOSE
+        ctx.stop_loss_price = 2280.0
+
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2306.0,
+        "low": 2270.0,
+        "close": 2305.0,
+    }
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2301.0,
+        "low": 2275.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, setup)
+    trade = result.trades.iloc[0]
+    assert pd.Timestamp(trade.entry_date) == pd.Timestamp("2024-01-01 03:00")
+    assert pd.Timestamp(trade.exit_date) == pd.Timestamp("2024-01-01 04:00")
+    assert float(trade.exit) == 2280.0
+    assert trade.stop == "loss"
+
+
+def test_trailing_stop_remains_available_with_absolute_stop():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2200.0
+        ctx.stop_trailing_pct = 2.0
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2400.0,
+        "low": 2360.0,
+        "close": 2390.0,
+    }
+    rows[5] = {
+        "open": 2390.0,
+        "high": 2395.0,
+        "low": 2300.0,
+        "close": 2310.0,
+    }
+    result, _ = _run(rows, setup)
+    trade = result.trades.iloc[0]
+    assert trade.stop == "trailing"
+    assert float(trade.exit) == pytest.approx(2352.0)
+
+
+def test_legacy_distance_stop_behavior_is_preserved():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss = 20.0
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2260.0,
+        "high": 2270.0,
+        "low": 2250.0,
+        "close": 2265.0,
+    }
+    result, _ = _run(rows, setup)
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2270.0
+    assert trade.stop == "loss"

@@ -64,6 +64,8 @@ class PluginDefinition:
 PLUGIN_REGISTRY: dict[str, PluginDefinition] = {}
 PLUGIN_ERRORS: list[str] = []
 _DISCOVERED_ROOTS: set[Path] = set()
+_PLUGIN_FINGERPRINTS: dict[Path, tuple[tuple[str, int, int], ...]] = {}
+_PLUGIN_NAMES_BY_ROOT: dict[Path, set[str]] = {}
 _ALLOWED_IMPORT_ROOTS = {
     "pybroker",
     "edgebench",
@@ -81,6 +83,17 @@ STRATEGY_TEMPLATE = '''"""PyBroker strategy template.
 
 Save this file, replace the strategy logic, and import it from the UI.
 Only use data available up to the current bar.
+
+Risk exits can be set on the bar that opens a position:
+- stop_loss_pct / stop_profit_pct: percent from entry price.
+- stop_loss_price / stop_profit_price: fixed price levels, independent of entry.
+- stop_profit_r: profit target as an R multiple of actual stop-loss risk.
+  Requires a stop loss.
+Choose one loss method and one profit method; never mix two methods on the
+same side. Absolute/R levels are checked on OHLC and must be on the correct
+side of the next Open, otherwise the entry order is rejected. Do not combine
+absolute/R stops with stop_loss_limit, stop_loss_exit_price,
+stop_profit_limit, or stop_profit_exit_price.
 """
 
 import numpy as np
@@ -140,6 +153,10 @@ def build(name, spec, *, sizing, step, precision):
             shares = sizing.shares(ctx, step=step, precision=precision)
             if shares > 0:
                 ctx.buy_shares = shares
+                # Fixed-price examples (optional):
+                # ctx.stop_loss_price = float(lows[-2])
+                # ctx.stop_profit_price = price * 1.02
+                # ctx.stop_profit_r = 2.0  # requires a stop loss
         elif position is not None and price < lows[-2]:
             ctx.sell_all_shares()
 
@@ -536,27 +553,54 @@ def _load_plugin_file(path: Path) -> dict[str, Any]:
     return metadata
 
 
+def _plugin_files(plugin_dir: Path) -> list[Path]:
+    if not plugin_dir.exists():
+        return []
+    return [
+        path for path in sorted(plugin_dir.glob("*.py")) if not path.name.startswith(("_", "."))
+    ]
+
+
+def _plugin_fingerprint(files: list[Path]) -> tuple[tuple[str, int, int], ...]:
+    rows = []
+    for path in files:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        rows.append((path.name, int(stat.st_mtime_ns), int(stat.st_size)))
+    return tuple(rows)
+
+
 def discover_plugins(root: Path = PROJECT_ROOT, *, force: bool = False) -> None:
     root = Path(root).resolve()
-    if not force and root in _DISCOVERED_ROOTS:
-        return
-    _DISCOVERED_ROOTS.add(root)
     plugin_dir = root / "strategies"
-    if not plugin_dir.exists():
+    files = _plugin_files(plugin_dir)
+    fingerprint = _plugin_fingerprint(files)
+    if not force and root in _DISCOVERED_ROOTS and _PLUGIN_FINGERPRINTS.get(root) == fingerprint:
         return
-    for path in sorted(plugin_dir.glob("*.py")):
-        if path.name.startswith("_"):
-            continue
+    for name in _PLUGIN_NAMES_BY_ROOT.get(root, set()):
+        PLUGIN_REGISTRY.pop(name, None)
+    _PLUGIN_NAMES_BY_ROOT[root] = set()
+    PLUGIN_ERRORS.clear()
+    _DISCOVERED_ROOTS.add(root)
+    _PLUGIN_FINGERPRINTS[root] = fingerprint
+    for path in files:
         try:
-            _load_plugin_file(path)
+            metadata = _load_plugin_file(path)
         except Exception as exc:  # noqa: BLE001 - show plugin errors in UI
             PLUGIN_ERRORS.append(f"{path.name}: {type(exc).__name__}: {exc}")
+        else:
+            _PLUGIN_NAMES_BY_ROOT[root].add(str(metadata["name"]))
 
 
 def reload_plugins(root: Path = PROJECT_ROOT) -> None:
+    resolved = Path(root).resolve()
     PLUGIN_REGISTRY.clear()
     PLUGIN_ERRORS.clear()
-    _DISCOVERED_ROOTS.discard(Path(root).resolve())
+    _DISCOVERED_ROOTS.discard(resolved)
+    _PLUGIN_FINGERPRINTS.pop(resolved, None)
+    _PLUGIN_NAMES_BY_ROOT.pop(resolved, None)
     discover_plugins(root, force=True)
 
 

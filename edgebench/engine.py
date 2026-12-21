@@ -177,23 +177,56 @@ def _set_limit_order(
             ctx.sell_timeout_bars = int(timeout)
 
 
+def _pybroker_supports_absolute_stops() -> bool:
+    try:
+        from pybroker.portfolio import Stop
+
+        return "price" in Stop._fields and "r_multiple" in Stop._fields
+    except Exception:  # noqa: BLE001 - report unsupported PyBroker clearly
+        return False
+
+
 def _set_stops(ctx: ExecContext, risk: Mapping[str, Any]) -> None:
     stop_loss = risk.get("stop_loss_pct")
     take_profit = risk.get("take_profit_pct")
     trailing = risk.get("trailing_stop_pct")
     hold_bars = risk.get("hold_bars")
-    if stop_loss is not None and ctx.stop_loss_pct is None and ctx.stop_loss is None:
+    stop_loss_price = getattr(ctx, "stop_loss_price", None)
+    stop_profit_price = getattr(ctx, "stop_profit_price", None)
+    stop_profit_r = getattr(ctx, "stop_profit_r", None)
+    uses_absolute = (
+        stop_loss_price is not None or stop_profit_price is not None or stop_profit_r is not None
+    )
+    if uses_absolute and not _pybroker_supports_absolute_stops():
+        raise EngineError(
+            "This strategy uses absolute price stops or R-based targets, which "
+            "require the vendored PyBroker 2.0.3 build in vendor/pybroker-2.0.3. "
+            "See README.md for the experimental PYTHONPATH setup."
+        )
+    if (
+        stop_loss is not None
+        and ctx.stop_loss_pct is None
+        and ctx.stop_loss is None
+        and stop_loss_price is None
+    ):
         ctx.stop_loss_pct = float(stop_loss)
-    if take_profit is not None and ctx.stop_profit_pct is None and ctx.stop_profit is None:
+    if (
+        take_profit is not None
+        and ctx.stop_profit_pct is None
+        and ctx.stop_profit is None
+        and stop_profit_price is None
+        and stop_profit_r is None
+    ):
         ctx.stop_profit_pct = float(take_profit)
     if trailing is not None and ctx.stop_trailing_pct is None and ctx.stop_trailing is None:
         ctx.stop_trailing_pct = float(trailing)
     if hold_bars is not None and ctx.hold_bars is None:
         ctx.hold_bars = int(hold_bars)
-    if ctx.stop_loss_pct is not None and ctx.stop_loss_exit_price is None:
-        ctx.stop_loss_exit_price = PriceType.OPEN
-    if ctx.stop_profit_pct is not None and ctx.stop_profit_exit_price is None:
-        ctx.stop_profit_exit_price = PriceType.OPEN
+    if not uses_absolute:
+        if ctx.stop_loss_pct is not None and ctx.stop_loss_exit_price is None:
+            ctx.stop_loss_exit_price = PriceType.OPEN
+        if ctx.stop_profit_pct is not None and ctx.stop_profit_exit_price is None:
+            ctx.stop_profit_exit_price = PriceType.OPEN
     if ctx.stop_trailing_pct is not None and ctx.stop_trailing_exit_price is None:
         ctx.stop_trailing_exit_price = PriceType.OPEN
 
@@ -213,11 +246,20 @@ def _make_execution(
     call_level = float(margin_call.get("call_level_pct", 100.0))
     stop_out_level = float(margin_call.get("stop_out_level_pct", 50.0))
 
+    leverage = max(float(execution.get("leverage", 1.0)), 1e-9)
+
     def _margin_level(ctx: ExecContext) -> float | None:
-        margin = float(ctx.total_margin)
-        if margin <= 0.0:
+        notional = 0.0
+        for position in ctx.positions():
+            price = float(position.close)
+            if price > 0.0:
+                notional += abs(float(position.shares)) * price
+        if notional <= 0.0:
             return None
-        return float(ctx.total_market_value) / margin * 100.0
+        required_margin = notional / leverage
+        if required_margin <= 0.0:
+            return None
+        return float(ctx.total_equity) / required_margin * 100.0
 
     def _margin_stop_out(ctx: ExecContext, level: float) -> bool:
         if level > stop_out_level:

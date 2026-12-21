@@ -87,6 +87,36 @@ Strategies are Python plugins in `strategies/`. They appear in both the UI and C
 
 **Plugin tip:** UI parameters arrive as floats. Convert a period to `int(...)` before using it in `rolling()`.
 
+### Fixed-price stops and R targets
+
+Strategy plugins can set exits on the entry bar through the `ExecContext` fields:
+
+| Field | Meaning |
+| --- | --- |
+| `ctx.stop_loss_price` | Fixed long/short stop-loss price, independent of entry price |
+| `ctx.stop_profit_price` | Fixed long/short take-profit price, independent of entry price |
+| `ctx.stop_profit_r` | Take-profit as an R multiple of the actual stop-loss risk; requires a stop loss |
+
+Use **one loss method** (`stop_loss`, `stop_loss_pct`, `stop_loss_price`) and **one profit method** (`stop_profit`, `stop_profit_pct`, `stop_profit_price`, `stop_profit_r`). Valid combinations include fixed loss plus R target, fixed loss plus percent target, and percent loss plus fixed target. Conflicting fields raise a clear error. Strategy-specific stops take priority over the matching global risk setting; global settings still apply to the other side when the strategy does not define one.
+
+Fixed-price and R rules:
+
+- Fixed levels never move with the entry price. R is resolved at fill time from the actual entry fill price and the actual stop-loss distance.
+- Exits are checked against OHLC data. A normal touch exits at the configured level; a gap through the level exits at the bar's `Open`. If both levels are touched in one bar, the opening gap is checked first, then stop loss wins the ambiguous intrabar order.
+- When the entry fills at the bar's `Open` (the Edge Bench default for both market and limit orders), fixed stops are active on the entry bar too. For non-open fills (`Close`/`Middle`/custom), fixed stops start on the next bar because the intrabar order is unknown.
+- If the entry fill price is already on the wrong side of a fixed SL/TP level, the order is rejected before any trade is booked and a warning states the reason. A limit order is supported when PyBroker fills it at the bar's `Open`.
+- Spread, slippage, and commission continue through the existing PyBroker paths and are applied once. Output schemas are unchanged.
+- Fixed/R stops cannot be combined with `stop_loss_limit`, `stop_loss_exit_price`, `stop_profit_limit`, or `stop_profit_exit_price`. Trailing stops remain independent.
+
+The implementation currently lives in the experimental vendored build at `vendor/pybroker-2.0.3` and does not change `requirements.txt`. Run Edge Bench with it explicitly:
+
+```powershell
+$env:PYTHONPATH = "$PWD\vendor\pybroker-2.0.3;$PWD"
+python -m edgebench backtest --help
+```
+
+See [docs/ABSOLUTE_STOPS.md](docs/ABSOLUTE_STOPS.md) for the full contract and [vendor/pybroker-2.0.3/PATCH_NOTES.md](vendor/pybroker-2.0.3/PATCH_NOTES.md) for installation and maintenance.
+
 ## CLI
 
 | Command | Purpose |
@@ -163,7 +193,7 @@ Settings are editable from the UI (**Simple** and **Advanced**) or directly in J
 | `config/strategies.json` | Parameter ranges for built-in strategies |
 | `config/instruments.json` | Display names, currencies, contract sizes, lots, and leverage |
 
-Saves are atomic and create a timestamped backup under `config/backups/`. Existing runs keep their own settings snapshot. Defaults follow Alpari contract sizes for EURUSD/GBPUSD and XAUUSD; change them for your venue. Margin-call and stop-out levels are configurable; stops are evaluated on bar close because OHLC bars do not contain intrabar ticks.
+Saves are atomic and create a timestamped backup under `config/backups/`. Existing runs keep their own settings snapshot. Defaults follow Alpari contract sizes for EURUSD/GBPUSD and XAUUSD; change them for your venue. Margin-call and stop-out levels are configurable. Legacy percentage/distance stops keep their existing PyBroker behavior; fixed-price and R-based stops use bar OHLC and the documented gap/entry-bar rules without tick data.
 
 ## Quality
 

@@ -2454,11 +2454,21 @@ Required file contract:
    - size with sizing.shares(ctx, step=step, precision=precision);
    - long: ctx.buy_shares; short: ctx.sell_shares;
    - exit long: ctx.sell_all_shares(); exit short: ctx.cover_all_shares().
+   - optional risk exits on the entry bar: use exactly one loss method from
+     ctx.stop_loss, ctx.stop_loss_pct, ctx.stop_loss_price and exactly one profit
+     method from ctx.stop_profit, ctx.stop_profit_pct, ctx.stop_profit_price,
+     ctx.stop_profit_r. stop_loss_price and stop_profit_price are fixed levels
+     independent of entry price. stop_profit_r is an R multiple of the actual
+     stop-loss risk and requires a stop loss. Never combine two methods on the
+     same side, and never use stop_loss_limit/stop_loss_exit_price or
+     stop_profit_limit/stop_profit_exit_price with absolute/R stops. Fixed levels
+     must be on the correct side of the next entry or the order is rejected.
 6) Define score(ctx) and set both ctx.long_score and ctx.short_score.
 7) Return StrategySpec with name, display_name, hyperparams, indicators, execute,
    score, defaults, user_to_internal, warmup.
 8) Do not import os, subprocess, sys, shutil, eval, exec, open, requests, or network code.
 9) Do not hardcode prices, dates, symbols, account sizes, or future values.
+   Use only past-bar levels (for example [-2]) when defining fixed SL/TP prices.
 
 Use the provided Edge Bench strategy_template.py as the structural reference.
 Implement the trading idea I describe next. Keep the code deterministic and self-contained.
@@ -2816,23 +2826,6 @@ def main() -> None:
                     st.session_state["nav_page"] = item
                     st.rerun()
         st.session_state["nav_page"] = page
-        runs = _load_index()
-        datasets = list_datasets()
-        candidates = sum(1 for row in runs if str(row.get("verdict", "")) == "PAPER-TEST")
-        rejected = sum(1 for row in runs if str(row.get("verdict", "")) == "REJECT")
-        st.markdown(
-            f"""
-            <div class="workspace">
-                <div class="workspace-grid">
-                    <div class="workspace-item">{html.escape(translate_text("Runs"))}<span class="workspace-value">{len(runs)}</span></div>
-                    <div class="workspace-item">{html.escape(translate_text("Candidates"))}<span class="workspace-value">{candidates}</span></div>
-                    <div class="workspace-item">{html.escape(translate_text("Rejected"))}<span class="workspace-value">{rejected}</span></div>
-                    <div class="workspace-item">{html.escape(translate_text("Data"))}<span class="workspace-value">{len(datasets)}</span></div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
     preload = st.empty()
     if page != NAV[1] and not skip_preload:
         preload.markdown(

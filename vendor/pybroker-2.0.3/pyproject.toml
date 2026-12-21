@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lib-pybroker"
+version = "2.0.3"
+description = "Algorithmic trading with machine learning (Edge Bench experimental absolute-stop build)"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0 WITH Commons-Clause" }
+dependencies = [
+  "optuna>=3.4,<5",
+  "alpaca-py>=0.10.0,<1",
+  "diskcache>=5.4,<6",
+  "joblib>=1.2,<2",
+  "numba>=0.64,<1",
+  "numpy>=1.26.4,<3",
+  "pandas>=2.2.0,<4",
+  "progressbar2>=4.1.1,<5",
+  "typing_extensions>=4.10,<5",
+  "yahooquery>=2.3.7,<3",
+  "yfinance>=0.2.55,<2",
+]
+
+[tool.setuptools.packages.find]
+include = ["pybroker*"]
