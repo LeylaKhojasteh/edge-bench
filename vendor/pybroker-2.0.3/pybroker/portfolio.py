@@ -1211,6 +1211,7 @@ class Portfolio:
         order_type: OrderType = OrderType.MARKET,
         market_price: Optional[Decimal] = None,
         entry_at_open: bool = False,
+        allow_entry: bool = True,
     ) -> Optional[Order]:
         r"""Places a buy order.
 
@@ -1229,6 +1230,9 @@ class Portfolio:
             entry_at_open: Whether the order filled at the bar's open. Used to
                 arm absolute price stops on the entry bar; non-open fills arm
                 them starting on the next bar.
+            allow_entry: Whether the new-entry component may open. When
+                ``False`` only an existing opposite position is closed; no new
+                long entry order, trade, fee, or position is booked.
 
         Returns:
             :class:`.Order` if the order was filled, otherwise ``None``.
@@ -1250,16 +1254,17 @@ class Portfolio:
         held_short = Decimal() if short_pos is None else short_pos.shares
         allows_long = self._position_mode != PositionMode.SHORT_ONLY
         rejection = None
-        if allows_long and shares > held_short:
+        if allow_entry and allows_long and shares > held_short:
             rejection = self._entry_stop_rejection(
                 stops, reference_price, fill_price, "long"
             )
-        if rejection is not None:
-            warnings.warn(
-                f"Rejected buy order for {symbol!r} on {date}: {rejection}",
-                UserWarning,
-                stacklevel=2,
-            )
+        if rejection is not None or not allow_entry:
+            if rejection is not None:
+                warnings.warn(
+                    f"Rejected buy order for {symbol!r} on {date}: {rejection}",
+                    UserWarning,
+                    stacklevel=2,
+                )
             exit_shares = min(shares, held_short)
             if exit_shares <= 0:
                 return None
@@ -1476,6 +1481,7 @@ class Portfolio:
         order_type: OrderType = OrderType.MARKET,
         market_price: Optional[Decimal] = None,
         entry_at_open: bool = False,
+        allow_entry: bool = True,
     ) -> Optional[Order]:
         r"""Places a sell order.
 
@@ -1494,6 +1500,9 @@ class Portfolio:
             entry_at_open: Whether the order filled at the bar's open. Used to
                 arm absolute price stops on the entry bar; non-open fills arm
                 them starting on the next bar.
+            allow_entry: Whether the new-entry component may open. When
+                ``False`` only an existing opposite position is closed; no new
+                short entry order, trade, fee, or position is booked.
 
         Returns:
             :class:`.Order` if the order was filled, otherwise ``None``.
@@ -1515,16 +1524,17 @@ class Portfolio:
         held_long = Decimal() if long_pos is None else long_pos.shares
         allows_short = self._position_mode != PositionMode.LONG_ONLY
         rejection = None
-        if allows_short and shares > held_long:
+        if allow_entry and allows_short and shares > held_long:
             rejection = self._entry_stop_rejection(
                 stops, reference_price, fill_price, "short"
             )
-        if rejection is not None:
-            warnings.warn(
-                f"Rejected sell order for {symbol!r} on {date}: {rejection}",
-                UserWarning,
-                stacklevel=2,
-            )
+        if rejection is not None or not allow_entry:
+            if rejection is not None:
+                warnings.warn(
+                    f"Rejected sell order for {symbol!r} on {date}: {rejection}",
+                    UserWarning,
+                    stacklevel=2,
+                )
             exit_shares = min(shares, held_long)
             if exit_shares <= 0:
                 return None

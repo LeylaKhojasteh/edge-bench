@@ -16,7 +16,7 @@ Edge Bench validates all of these at engine startup. `run.json` stores the actua
 - `pybroker/__init__.py`: custom version, patch ID, and stop execution policy metadata.
 - `pybroker/context.py`: new `ExecContext.stop_loss_price`, `stop_profit_price`, `stop_profit_r` fields, validation/creation, per-bar reset, ordered-mode partial-exit intent marking.
 - `pybroker/portfolio.py`: `Stop.price`/`Stop.r_multiple`, `Entry`/`Trade` initial-stop, risk-basis, and entry/exit order-ID metadata, fill-time fixed/R resolution, OHLC/gap/SL-priority triggers, two-price entry validation, mixed close/open validation isolation, event-ordered open/intrabar stop methods (including Open-priced time stops), and ordered stop tracking.
-- `pybroker/strategy.py`: event-ordered pipeline in `backtest_executions` for strategies using fixed/R stops (open gaps, exits, mixed, entries, Open-priced forced exits before intrabar stops, intrabar stops, non-open orders after intrabar stops), result-level ordered-mode activation, and entry-bar stop calls for legacy compatibility.
+- `pybroker/strategy.py`: event-ordered pipeline in `backtest_executions` for strategies using fixed/R stops (open gaps, exits, mixed, entries, Open-priced forced exits before intrabar stops, intrabar stops, non-open orders after intrabar stops with post-forced-exit new entries blocked), result-level ordered-mode activation, and entry-bar stop calls for legacy compatibility.
 
 No changes were made to `optimize.py`, `scope.py`, `slippage.py`, `common.py`, `eval.py`, or `model.py`.
 

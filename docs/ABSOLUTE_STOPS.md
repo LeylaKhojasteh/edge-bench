@@ -40,7 +40,7 @@ Within each bar events run in this deterministic order:
 4. **Scheduled Open entry orders** and persistent entries, after cash released by exits is available.
 5. **Forced end-of-backtest exits** whose configured exit price is `Open`, so they precede intrabar stop checks.
 6. **Intrabar High/Low stop checks** for positions still open, including entries opened at Open.
-7. **Non-open orders** (`Close`, `Middle`, `High`, `Low`, custom callables) in exit/mixed/entry order.
+7. **Non-open orders** (`Close`, `Middle`, `High`, `Low`, custom callables) in exit/mixed/entry order. New-entry components on a side already forced out at `Open` are blocked (a mixed order may still close its valid opposite exit component).
 8. **Capture** of the bar's final account and position state, including Open-priced forced exits executed before it.
 
 Non-open orders run after intrabar stops because their exact position within the bar is unknown from OHLC data; this conservative ordering avoids assuming a favorable sequence. Stops attached to a non-open entry start on the next bar. A `hold_bars` stop whose fill price is not `Open` stays in the intrabar phase after price stops.

@@ -962,6 +962,15 @@ class BacktestMixin:
                     ind_scope=ind_scope,
                     slippage_model=slippage_model,
                 )
+                blocked_entry_sides: dict[str, set[str]] = {}
+                for ctx in exit_ctxs:
+                    sides: set[str] = set()
+                    if config.exit_sell_fill_price is PriceType.OPEN:
+                        sides.add("long")
+                    if config.exit_cover_fill_price is PriceType.OPEN:
+                        sides.add("short")
+                    if sides:
+                        blocked_entry_sides[ctx.symbol] = sides
                 for phase in ("exit", "mixed", "entry"):
                     self._place_scheduled_orders_phase(
                         date=date,
@@ -978,6 +987,7 @@ class BacktestMixin:
                         pending_order_scope=pending_order_scope,
                         portfolio=portfolio,
                         enable_fractional_shares=enable_fractional_shares,
+                        blocked_entry_sides=blocked_entry_sides,
                     )
                     self._process_persistent_orders(
                         date=date,
@@ -991,6 +1001,7 @@ class BacktestMixin:
                         enable_fractional_shares=enable_fractional_shares,
                         phase=phase,
                         open_orders=False,
+                        blocked_entry_sides=blocked_entry_sides,
                     )
                 self._exit_open_priced_positions(
                     portfolio=portfolio,
@@ -1360,6 +1371,19 @@ class BacktestMixin:
         return pending.fill_price is PriceType.OPEN
 
     @staticmethod
+    def _entry_side_blocked(
+        pending: PendingOrder,
+        portfolio: Portfolio,
+        blocked_entry_sides: Optional[Mapping[str, set[str]]],
+    ) -> bool:
+        if not blocked_entry_sides:
+            return False
+        side = "long" if pending.type == "buy" else "short"
+        if side not in blocked_entry_sides.get(pending.symbol, ()):
+            return False
+        return BacktestMixin._pending_order_phase(pending, portfolio) != "exit"
+
+    @staticmethod
     def _pending_order_phase(
         pending: PendingOrder, portfolio: Portfolio
     ) -> str:
@@ -1396,6 +1420,7 @@ class BacktestMixin:
         pending_order_scope: PendingOrderScope,
         portfolio: Portfolio,
         enable_fractional_shares: bool,
+        blocked_entry_sides: Optional[Mapping[str, set[str]]] = None,
     ):
         for sched, kind in (
             (cover_sched, "buy"),
@@ -1443,6 +1468,7 @@ class BacktestMixin:
                     buy_sched=batch,
                     portfolio=portfolio,
                     enable_fractional_shares=enable_fractional_shares,
+                    blocked_entry_sides=blocked_entry_sides,
                 )
             else:
                 self._place_sell_orders(
@@ -1456,6 +1482,7 @@ class BacktestMixin:
                     sell_sched=batch,
                     portfolio=portfolio,
                     enable_fractional_shares=enable_fractional_shares,
+                    blocked_entry_sides=blocked_entry_sides,
                 )
 
     def _place_buy_orders(
@@ -1470,6 +1497,7 @@ class BacktestMixin:
         buy_sched: dict[np.datetime64, list[ExecResult]],
         portfolio: Portfolio,
         enable_fractional_shares: bool,
+        blocked_entry_sides: Optional[Mapping[str, set[str]]] = None,
     ):
         buy_results = buy_sched[date]
         logger = StaticScope.instance().logger
@@ -1484,6 +1512,9 @@ class BacktestMixin:
             pending = pending_order_scope.get(result.pending_order_id)
             if pending is None:
                 continue
+            entry_blocked = self._entry_side_blocked(
+                pending, portfolio, blocked_entry_sides
+            )
             pending_order_scope.mark_attempted(pending.id)
             order, shares, fill_price = self._attempt_pending_order(
                 pending=pending,
@@ -1495,6 +1526,7 @@ class BacktestMixin:
                 slippage_model=slippage_model,
                 portfolio=portfolio,
                 enable_fractional_shares=enable_fractional_shares,
+                allow_entry=not entry_blocked,
             )
             if order is None:
                 logger.debug_unfilled_buy_order(
@@ -1512,7 +1544,11 @@ class BacktestMixin:
                     fill_price=fill_price,
                     limit_price=pending.limit_price,
                 )
-            if order is not None or not _is_persistent_limit(pending):
+            if (
+                order is not None
+                or not _is_persistent_limit(pending)
+                or entry_blocked
+            ):
                 pending_order_scope.remove(pending.id)
         del buy_sched[date]
 
@@ -1528,6 +1564,7 @@ class BacktestMixin:
         sell_sched: dict[np.datetime64, list[ExecResult]],
         portfolio: Portfolio,
         enable_fractional_shares: bool,
+        blocked_entry_sides: Optional[Mapping[str, set[str]]] = None,
     ):
         sell_results = sell_sched[date]
         logger = StaticScope.instance().logger
@@ -1542,6 +1579,9 @@ class BacktestMixin:
             pending = pending_order_scope.get(result.pending_order_id)
             if pending is None:
                 continue
+            entry_blocked = self._entry_side_blocked(
+                pending, portfolio, blocked_entry_sides
+            )
             pending_order_scope.mark_attempted(pending.id)
             order, shares, fill_price = self._attempt_pending_order(
                 pending=pending,
@@ -1553,6 +1593,7 @@ class BacktestMixin:
                 slippage_model=slippage_model,
                 portfolio=portfolio,
                 enable_fractional_shares=enable_fractional_shares,
+                allow_entry=not entry_blocked,
             )
             if order is None:
                 logger.debug_unfilled_sell_order(
@@ -1570,7 +1611,11 @@ class BacktestMixin:
                     fill_price=fill_price,
                     limit_price=pending.limit_price,
                 )
-            if order is not None or not _is_persistent_limit(pending):
+            if (
+                order is not None
+                or not _is_persistent_limit(pending)
+                or entry_blocked
+            ):
                 pending_order_scope.remove(pending.id)
         del sell_sched[date]
 
@@ -1587,6 +1632,7 @@ class BacktestMixin:
         enable_fractional_shares: bool,
         phase: Optional[str] = None,
         open_orders: Optional[bool] = None,
+        blocked_entry_sides: Optional[Mapping[str, set[str]]] = None,
     ):
         if not pending_order_scope.has_orders():
             return
@@ -1638,6 +1684,9 @@ class BacktestMixin:
                         date=date, pending_order=pending
                     )
                     continue
+            entry_blocked = self._entry_side_blocked(
+                pending, portfolio, blocked_entry_sides
+            )
             pending_order_scope.mark_attempted(pending.id)
             order, shares, fill_price = self._attempt_pending_order(
                 pending=pending,
@@ -1649,6 +1698,7 @@ class BacktestMixin:
                 slippage_model=slippage_model,
                 portfolio=portfolio,
                 enable_fractional_shares=enable_fractional_shares,
+                allow_entry=not entry_blocked,
             )
             if order is None:
                 if pending.type == "buy":
@@ -1689,7 +1739,11 @@ class BacktestMixin:
             # left in the scope can never be retried -- the branch above needs
             # timeout_bars -- so it would linger for the whole run and hold a
             # rotation slot through _pending_entry_symbols.
-            if order is not None or not _is_persistent_limit(pending):
+            if (
+                order is not None
+                or not _is_persistent_limit(pending)
+                or entry_blocked
+            ):
                 pending_order_scope.remove(pending.id)
 
     def _attempt_pending_order(
@@ -1703,6 +1757,7 @@ class BacktestMixin:
         slippage_model: Optional[SlippageModel],
         portfolio: Portfolio,
         enable_fractional_shares: bool,
+        allow_entry: bool = True,
     ) -> tuple[Optional[Order], Decimal, Decimal]:
         shares = self._get_shares(pending.shares, enable_fractional_shares)
         fill_price = price_scope.fetch(pending.symbol, pending.fill_price)
@@ -1785,6 +1840,7 @@ class BacktestMixin:
                     order_type=order_type,
                     market_price=market_price,
                     entry_at_open=entry_at_open,
+                    allow_entry=allow_entry,
                 ),
                 shares,
                 fill_price,
@@ -1806,6 +1862,7 @@ class BacktestMixin:
                 order_type=order_type,
                 market_price=market_price,
                 entry_at_open=entry_at_open,
+                allow_entry=allow_entry,
             ),
             shares,
             fill_price,

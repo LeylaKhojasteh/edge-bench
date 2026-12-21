@@ -705,6 +705,40 @@ def test_forced_open_exit_precedes_intrabar_stop_and_updates_capture():
     assert float(final_bar["notional"]) == 0.0
 
 
+@pytest.mark.parametrize(
+    "setup",
+    [
+        lambda ctx: (
+            setattr(ctx, "buy_shares", 1.0),
+            setattr(ctx, "buy_fill_price", PriceType.CLOSE),
+            setattr(ctx, "stop_loss_price", 2280.0),
+        ),
+        lambda ctx: (
+            setattr(ctx, "sell_shares", 1.0),
+            setattr(ctx, "sell_fill_price", PriceType.CLOSE),
+            setattr(ctx, "stop_loss_price", 2310.0),
+        ),
+    ],
+)
+def test_non_open_entry_on_last_bar_blocked_after_forced_open_exit(setup):
+    def execute(ctx: ExecContext):
+        if ctx.session.get("signaled"):
+            return
+        if ctx.long_pos() is not None or ctx.short_pos() is not None:
+            return
+        count = ctx.session.get("count", 0) + 1
+        ctx.session["count"] = count
+        if count < 3:
+            return
+        ctx.session["signaled"] = True
+        setup(ctx)
+
+    result, _ = _run(BASE, None, execute_fn=execute, exit_on_last_bar=True)
+    assert result.trades.empty
+    assert result.orders.empty
+    assert result.positions.empty
+
+
 def test_hold_bars_open_exit_precedes_intrabar_stop():
     def setup(ctx: ExecContext):
         ctx.buy_shares = 1.0
