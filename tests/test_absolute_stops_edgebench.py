@@ -453,6 +453,132 @@ def test_build_trades_partial_same_bar_and_missing_initial_stop():
     assert np.isnan(second["initial_stop_loss"])
 
 
+def test_build_trades_matches_same_candle_orders_by_order_id():
+    from types import SimpleNamespace
+
+    from edgebench.trades import build_trades, net_after_stress
+
+    entry_date = pd.Timestamp("2024-01-01 00:00")
+    exit_date = pd.Timestamp("2024-01-01 01:00")
+    bars = pd.DataFrame(
+        {
+            "symbol": ["TEST", "TEST"],
+            "date": [entry_date, exit_date],
+            "open": [100.0, 109.0],
+            "high": [106.0, 116.0],
+            "low": [99.0, 108.0],
+            "close": [105.0, 110.0],
+        }
+    )
+    orders = pd.DataFrame(
+        [
+            {
+                "id": 11,
+                "symbol": "TEST",
+                "date": entry_date,
+                "type": "buy",
+                "created": entry_date,
+                "market_price": 100.0,
+            },
+            {
+                "id": 12,
+                "symbol": "TEST",
+                "date": entry_date,
+                "type": "buy",
+                "created": entry_date,
+                "market_price": 105.0,
+            },
+            {
+                "id": 21,
+                "symbol": "TEST",
+                "date": exit_date,
+                "type": "sell",
+                "created": exit_date,
+                "market_price": 110.0,
+            },
+            {
+                "id": 22,
+                "symbol": "TEST",
+                "date": exit_date,
+                "type": "sell",
+                "created": exit_date,
+                "market_price": 115.0,
+            },
+        ]
+    ).set_index("id")
+    base = {
+        "type": "long",
+        "symbol": "TEST",
+        "entry_date": entry_date,
+        "exit_date": exit_date,
+        "shares": 1.0,
+        "pnl": 5.0,
+        "return_pct": 5.0,
+        "agg_pnl": 5.0,
+        "bars": 1,
+        "pnl_per_bar": 5.0,
+        "stop": None,
+        "mae": 0.0,
+        "mfe": 5.0,
+        "uses_absolute_stops": False,
+    }
+    trades = pd.DataFrame(
+        [
+            {
+                **base,
+                "id": 1,
+                "entry": 100.5,
+                "exit": 109.5,
+                "entry_order_id": 11,
+                "exit_order_id": 21,
+            },
+            {
+                **base,
+                "id": 2,
+                "entry": 105.5,
+                "exit": 114.5,
+                "entry_order_id": 12,
+                "exit_order_id": 22,
+            },
+        ]
+    )
+    cost = SimpleNamespace(
+        currency="USD",
+        spread_bps=4.0,
+        slippage_bps=6.0,
+        commission_fraction=0.001,
+        carry_fraction_per_day=0.0,
+    )
+    ledger = build_trades(
+        SimpleNamespace(trades=trades, orders=orders),
+        bars,
+        run_id="run",
+        fold_id="test",
+        symbols=["TEST"],
+        costs={"TEST": cost},
+        multipliers={"TEST": 2.0},
+    )
+    assert list(ledger["reference_entry"]) == [100.0, 105.0]
+    assert list(ledger["reference_exit"]) == [110.0, 115.0]
+    assert list(ledger["executed_entry"]) == [100.5, 105.5]
+    assert list(ledger["executed_exit"]) == [109.5, 114.5]
+    expected_price_cost = [
+        2.0 * ((100.5 - 100.0) + (110.0 - 109.5)),
+        2.0 * ((105.5 - 105.0) + (115.0 - 114.5)),
+    ]
+    assert np.allclose(ledger["spread_cost"] + ledger["slippage_cost"], expected_price_cost)
+    assert np.allclose(ledger["spread_cost"], [value * 0.25 for value in expected_price_cost])
+    assert np.allclose(ledger["slippage_cost"], [value * 0.75 for value in expected_price_cost])
+    stressed = net_after_stress(ledger)
+    assert np.allclose(
+        stressed,
+        ledger["gross_pnl"]
+        - ledger["spread_cost"] * 2.0
+        - ledger["slippage_cost"] * 2.0
+        - ledger["commission"],
+    )
+
+
 def test_runtime_guard_rejects_incompatible_pybroker(monkeypatch):
     monkeypatch.setattr(engine.pybroker, "__version__", "2.0.3")
     with pytest.raises(engine.EngineError, match="Incompatible PyBroker engine"):

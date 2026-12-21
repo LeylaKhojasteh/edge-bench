@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lib-pybroker"
-version = "2.0.3+edgebench.1"
+version = "2.0.3+edgebench.2"
 description = "Algorithmic trading with machine learning (Edge Bench experimental absolute-stop build)"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0 WITH Commons-Clause" }

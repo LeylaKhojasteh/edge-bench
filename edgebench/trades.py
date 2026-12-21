@@ -75,18 +75,40 @@ def _order_map(
 ) -> tuple[
     dict[tuple[str, pd.Timestamp], tuple[Any, float | None]],
     dict[tuple[str, pd.Timestamp], tuple[Any, float | None]],
+    dict[int, tuple[Any, float | None]],
 ]:
     buys: dict[tuple[str, pd.Timestamp], tuple[Any, float | None]] = {}
     sells: dict[tuple[str, pd.Timestamp], tuple[Any, float | None]] = {}
-    for row in result.orders.itertuples(index=False):
+    by_id: dict[int, tuple[Any, float | None]] = {}
+    orders = result.orders
+    if "id" in orders.columns:
+        ids = orders["id"]
+    else:
+        ids = pd.Series(orders.index, index=orders.index)
+    for order_id, row in zip(ids, orders.itertuples(index=False), strict=False):
         key = (str(row.symbol), pd.Timestamp(row.date))
         market = float(row.market_price) if row.market_price is not None else None
         value = (row.created, market)
+        if not pd.isna(order_id):
+            by_id[int(order_id)] = value
         if row.type == "buy":
             buys.setdefault(key, value)
         elif row.type == "sell":
             sells.setdefault(key, value)
-    return buys, sells
+    return buys, sells, by_id
+
+
+def _resolve_order(
+    order_id: Any,
+    by_id: Mapping[int, tuple[Any, float | None]],
+    fallback: Mapping[tuple[str, pd.Timestamp], tuple[Any, float | None]],
+    key: tuple[str, pd.Timestamp],
+) -> tuple[Any, float | None] | None:
+    if order_id is not None and not pd.isna(order_id):
+        matched = by_id.get(int(order_id))
+        if matched is not None:
+            return matched
+    return fallback.get(key)
 
 
 def build_trades(
@@ -116,7 +138,7 @@ def build_trades(
         symbol: pd.Timestamp(bars.loc[bars["symbol"] == symbol, "date"].max())
         for symbol in symbol_list
     }
-    buy_orders, sell_orders = _order_map(result)
+    buy_orders, sell_orders, orders_by_id = _order_map(result)
 
     rows: list[dict[str, Any]] = []
     for position, trade in enumerate(result.trades.itertuples(), start=1):
@@ -132,8 +154,18 @@ def build_trades(
         side = str(getattr(trade, "type", "long"))
         entry_key = (symbol, entry_date)
         exit_key = (symbol, exit_date)
-        entry_order = (sell_orders if side == "short" else buy_orders).get(entry_key)
-        exit_order = (buy_orders if side == "short" else sell_orders).get(exit_key)
+        entry_order = _resolve_order(
+            getattr(trade, "entry_order_id", None),
+            orders_by_id,
+            sell_orders if side == "short" else buy_orders,
+            entry_key,
+        )
+        exit_order = _resolve_order(
+            getattr(trade, "exit_order_id", None),
+            orders_by_id,
+            buy_orders if side == "short" else sell_orders,
+            exit_key,
+        )
         reference_entry = (
             entry_order[1]
             if entry_order is not None and entry_order[1] is not None

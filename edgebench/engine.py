@@ -38,8 +38,8 @@ class EngineError(RuntimeError):
     """Raised when a PyBroker run cannot be configured."""
 
 
-EXPECTED_PYBROKER_VERSION = "2.0.3+edgebench.1"
-EXPECTED_PYBROKER_PATCH = "absolute-stops-event-order-1"
+EXPECTED_PYBROKER_VERSION = "2.0.3+edgebench.2"
+EXPECTED_PYBROKER_PATCH = "absolute-stops-event-order-2"
 
 
 @dataclass

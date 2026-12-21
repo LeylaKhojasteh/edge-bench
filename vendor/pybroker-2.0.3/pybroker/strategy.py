@@ -942,6 +942,18 @@ class BacktestMixin:
                         phase=phase,
                         open_orders=True,
                     )
+                self._exit_open_priced_positions(
+                    portfolio=portfolio,
+                    date=date,
+                    exit_ctxs=exit_ctxs,
+                    exit_cover_fill_price=config.exit_cover_fill_price,
+                    exit_sell_fill_price=config.exit_sell_fill_price,
+                    price_scope=price_scope,
+                    col_scope=col_scope,
+                    ind_scope=ind_scope,
+                    sym_end_index=sym_end_index,
+                    slippage_model=slippage_model,
+                )
                 portfolio.check_intrabar_stops(
                     date,
                     price_scope,
@@ -980,6 +992,18 @@ class BacktestMixin:
                         phase=phase,
                         open_orders=False,
                     )
+                self._exit_open_priced_positions(
+                    portfolio=portfolio,
+                    date=date,
+                    exit_ctxs=exit_ctxs,
+                    exit_cover_fill_price=config.exit_cover_fill_price,
+                    exit_sell_fill_price=config.exit_sell_fill_price,
+                    price_scope=price_scope,
+                    col_scope=col_scope,
+                    ind_scope=ind_scope,
+                    sym_end_index=sym_end_index,
+                    slippage_model=slippage_model,
+                )
             else:
                 portfolio.check_stops(
                     date,
@@ -1148,6 +1172,46 @@ class BacktestMixin:
             else {}
         )
 
+    def _exit_open_priced_positions(
+        self,
+        portfolio: Portfolio,
+        date: np.datetime64,
+        exit_ctxs: Iterable[ExecContext],
+        exit_cover_fill_price: Union[
+            PriceType, Callable[[str, BarData], Union[int, float, Decimal]]
+        ],
+        exit_sell_fill_price: Union[
+            PriceType, Callable[[str, BarData], Union[int, float, Decimal]]
+        ],
+        price_scope: PriceScope,
+        col_scope: ColumnScope,
+        ind_scope: IndicatorScope,
+        sym_end_index: Mapping[str, int],
+        slippage_model: Optional[SlippageModel],
+    ):
+        close_long = exit_sell_fill_price is PriceType.OPEN
+        close_short = exit_cover_fill_price is PriceType.OPEN
+        if not close_long and not close_short:
+            return
+        for ctx in list(exit_ctxs):
+            has_long = ctx.symbol in portfolio.long_positions
+            has_short = ctx.symbol in portfolio.short_positions
+            if (close_long and has_long) or (close_short and has_short):
+                self._exit_position(
+                    portfolio=portfolio,
+                    date=date,
+                    ctx=ctx,
+                    exit_cover_fill_price=exit_cover_fill_price,
+                    exit_sell_fill_price=exit_sell_fill_price,
+                    price_scope=price_scope,
+                    col_scope=col_scope,
+                    ind_scope=ind_scope,
+                    sym_end_index=sym_end_index,
+                    slippage_model=slippage_model,
+                    close_long=close_long,
+                    close_short=close_short,
+                )
+
     def _exit_position(
         self,
         portfolio: Portfolio,
@@ -1164,6 +1228,9 @@ class BacktestMixin:
         ind_scope: IndicatorScope,
         sym_end_index: Mapping[str, int],
         slippage_model: Optional[SlippageModel],
+        *,
+        close_long: bool = True,
+        close_short: bool = True,
     ):
         buy_fill_price = price_scope.fetch(ctx.symbol, exit_cover_fill_price)
         sell_fill_price = price_scope.fetch(ctx.symbol, exit_sell_fill_price)
@@ -1176,6 +1243,8 @@ class BacktestMixin:
             ind_scope=ind_scope,
             sym_end_index=sym_end_index,
             slippage_model=slippage_model,
+            close_long=close_long,
+            close_short=close_short,
         )
 
     def _schedule_order(

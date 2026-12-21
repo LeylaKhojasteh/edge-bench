@@ -46,6 +46,8 @@ def _run(
         exit_on_last_bar=exit_on_last_bar,
         exit_sell_fill_price=PriceType.OPEN,
         exit_cover_fill_price=PriceType.OPEN,
+        record_portfolio_bars=True,
+        record_position_bars=True,
     )
     strategy = Strategy(
         frame,
@@ -669,6 +671,56 @@ def test_forced_end_of_backtest_exit_with_absolute_stop():
     assert float(trade.initial_stop) == 2200.0
 
 
+def test_forced_open_exit_precedes_intrabar_stop_and_updates_capture():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2305.0,
+        "low": 2290.0,
+        "close": 2300.0,
+    }
+    rows[5] = {
+        "open": 2300.0,
+        "high": 2305.0,
+        "low": 2270.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, setup, exit_on_last_bar=True)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2300.0
+    assert trade.stop is None
+    final_positions = result.positions.xs("TEST", level="symbol")
+    last_date = pd.Timestamp("2024-01-01 05:00")
+    if last_date in final_positions.index:
+        assert float(final_positions.loc[last_date]["long_shares"]) == 0.0
+    else:
+        assert final_positions.index.max() < last_date
+    final_bar = result.portfolio.loc[pd.Timestamp("2024-01-01 05:00")]
+    assert float(final_bar["notional"]) == 0.0
+
+
+def test_hold_bars_open_exit_precedes_intrabar_stop():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.sell_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+        ctx.hold_bars = 1
+
+    result, _ = _run(BASE, setup)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2300.0
+    assert trade.stop == "bar"
+    assert pd.Timestamp(trade.exit_date) == pd.Timestamp("2024-01-01 04:00")
+
+
 def test_initial_stop_metadata_survives_stop_cancel():
     def setup(ctx: ExecContext):
         ctx.buy_shares = 1.0
@@ -740,6 +792,7 @@ def test_time_stop_combines_with_absolute_stop():
     def setup(ctx: ExecContext):
         ctx.buy_shares = 1.0
         ctx.buy_fill_price = PriceType.OPEN
+        ctx.sell_fill_price = PriceType.OPEN
         ctx.stop_loss_price = 2200.0
         ctx.hold_bars = 1
 
@@ -747,7 +800,59 @@ def test_time_stop_combines_with_absolute_stop():
     result, _ = _run(rows, setup)
     trade = result.trades.iloc[0]
     assert trade.stop == "bar"
+    assert float(trade.exit) == 2300.0
     assert pd.Timestamp(trade.exit_date) == pd.Timestamp("2024-01-01 04:00")
+
+
+def test_trade_order_ids_match_multiple_same_direction_orders():
+    from decimal import Decimal
+
+    from pybroker.portfolio import Portfolio
+
+    portfolio = Portfolio(
+        cash=100_000.0,
+        fee_mode=None,
+        fee_amount=0,
+        enable_fractional_shares=True,
+    )
+    date = pd.Timestamp("2024-01-01 00:00").to_datetime64()
+    first_entry = portfolio.buy(
+        date,
+        "TEST",
+        Decimal("1"),
+        Decimal("100"),
+        market_price=Decimal("100"),
+    )
+    second_entry = portfolio.buy(
+        date,
+        "TEST",
+        Decimal("1"),
+        Decimal("105"),
+        market_price=Decimal("105"),
+    )
+    assert [entry.entry_order_id for entry in portfolio.long_positions["TEST"].entries] == [
+        first_entry.id,
+        second_entry.id,
+    ]
+    first_exit = portfolio.sell(
+        date,
+        "TEST",
+        Decimal("1"),
+        Decimal("110"),
+        market_price=Decimal("110"),
+    )
+    second_exit = portfolio.sell(
+        date,
+        "TEST",
+        Decimal("1"),
+        Decimal("115"),
+        market_price=Decimal("115"),
+    )
+    trades = list(portfolio.trades)
+    assert [(trade.entry_order_id, trade.exit_order_id) for trade in trades] == [
+        (first_entry.id, first_exit.id),
+        (second_entry.id, second_exit.id),
+    ]
 
 
 def test_legacy_distance_stop_behavior_is_preserved():

@@ -1,6 +1,6 @@
 # Absolute Price SL/TP and R Targets
 
-This document describes the fixed-price stop loss (SL), take profit (TP), and R-multiple target support in the pinned PyBroker build `2.0.3+edgebench.1` (`vendor/pybroker-2.0.3`).
+This document describes the fixed-price stop loss (SL), take profit (TP), and R-multiple target support in the pinned PyBroker build `2.0.3+edgebench.2` (`vendor/pybroker-2.0.3`).
 
 ## Plugin interface
 
@@ -34,14 +34,16 @@ Invalid combinations raise `ValueError` with an explicit message:
 
 Within each bar events run in this deterministic order:
 
-1. **Opening-gap stop check** for previously open positions.
+1. **Opening-gap stop check** for previously open positions, including `hold_bars` time stops configured with an `Open` fill price.
 2. **Scheduled Open exit orders** (full/partial exits and persistent exits), clamped to shares still held.
 3. **Mixed close-and-open orders** (close existing position first; validate and open the new component).
 4. **Scheduled Open entry orders** and persistent entries, after cash released by exits is available.
-5. **Intrabar High/Low stop checks** for positions still open, including entries opened at Open.
-6. **Capture** of the bar's final account and position state.
+5. **Forced end-of-backtest exits** whose configured exit price is `Open`, so they precede intrabar stop checks.
+6. **Intrabar High/Low stop checks** for positions still open, including entries opened at Open.
+7. **Non-open orders** (`Close`, `Middle`, `High`, `Low`, custom callables) in exit/mixed/entry order.
+8. **Capture** of the bar's final account and position state, including Open-priced forced exits executed before it.
 
-Non-open orders (`Close`, `Middle`, `High`, `Low`, custom callables) run **after** intrabar stops in the same exit/mixed/entry sequence. Their exact position within the bar is unknown from OHLC data, so this conservative ordering avoids assuming a favorable sequence. Stops attached to a non-open entry start on the next bar.
+Non-open orders run after intrabar stops because their exact position within the bar is unknown from OHLC data; this conservative ordering avoids assuming a favorable sequence. Stops attached to a non-open entry start on the next bar. A `hold_bars` stop whose fill price is not `Open` stays in the intrabar phase after price stops.
 
 Legacy strategies that never use fixed/R fields keep the original PyBroker execution order unchanged.
 
@@ -73,6 +75,7 @@ r_multiple   = net_pnl / initial_risk
 - Costs are already inside `net_pnl` and are not subtracted again. `stop_profit_r = 2` therefore does not guarantee exactly `2.0` net R after costs.
 - If a new-interface trade has no valid initial loss stop, `initial_stop_loss`, `initial_risk`, and `r_multiple` are NaN and `risk_basis = "unavailable"`.
 - Legacy trades keep the existing ATR-based `initial_risk`/`r_multiple` and report `risk_basis = "atr"`.
+- Trade-to-order matching uses engine `entry_order_id`/`exit_order_id` metadata, so reference prices, spread/slippage costs, and stress-test results stay correct when multiple same-direction orders occur in one candle.
 
 ## Global settings precedence
 
@@ -80,7 +83,7 @@ If a strategy sets an absolute/R field for a side, the matching global percentag
 
 ## Installation and engine pinning
 
-The project pins `lib-pybroker==2.0.3+edgebench.1` in `pyproject.toml`. `requirements.txt` installs the local vendored project `./vendor/pybroker-2.0.3`, so a fresh virtual environment works without manually setting `PYTHONPATH`:
+The project pins `lib-pybroker==2.0.3+edgebench.2` in `pyproject.toml`. `requirements.txt` installs the local vendored project `./vendor/pybroker-2.0.3`, so a fresh virtual environment works without manually setting `PYTHONPATH`:
 
 ```powershell
 python -m venv .venv

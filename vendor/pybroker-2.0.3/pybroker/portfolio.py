@@ -187,6 +187,7 @@ class Entry:
             was filled. Never changes if the stop is later moved or removed.
         uses_absolute_stops: Whether the entry uses fixed-price or R-based
             stop fields.
+        entry_order_id: ID of the :class:`.Order` that opened this entry.
     """
 
     id: int
@@ -202,6 +203,7 @@ class Entry:
     mfe: Decimal = field(default_factory=Decimal)
     initial_stop: Optional[Decimal] = None
     uses_absolute_stops: bool = False
+    entry_order_id: Optional[int] = None
 
 
 @dataclass
@@ -326,6 +328,8 @@ class Trade(NamedTuple):
         initial_stop: Initial resolved stop-loss level captured at entry fill.
         uses_absolute_stops: Whether the entry used fixed-price or R-based
             stops.
+        entry_order_id: ID of the entry :class:`.Order`.
+        exit_order_id: ID of the exit :class:`.Order`.
     """
 
     id: int
@@ -346,6 +350,8 @@ class Trade(NamedTuple):
     mfe: Decimal
     initial_stop: Optional[Decimal] = None
     uses_absolute_stops: bool = False
+    entry_order_id: Optional[int] = None
+    exit_order_id: Optional[int] = None
 
 
 class Order(NamedTuple):
@@ -762,6 +768,8 @@ class Portfolio:
         mfe: Decimal,
         initial_stop: Optional[Decimal] = None,
         uses_absolute_stops: bool = False,
+        entry_order_id: Optional[int] = None,
+        exit_order_id: Optional[int] = None,
     ):
         self._trade_id += 1
         trade = Trade(
@@ -783,10 +791,37 @@ class Portfolio:
             mfe=mfe,
             initial_stop=initial_stop,
             uses_absolute_stops=uses_absolute_stops,
+            entry_order_id=entry_order_id,
+            exit_order_id=exit_order_id,
         )
         self.trades.append(trade)
         if pnl > 0:
             self._wins += 1
+
+    @staticmethod
+    def _entry_ids(positions: Mapping[str, Position], symbol: str) -> set[int]:
+        pos = positions.get(symbol)
+        return set() if pos is None else {id(entry) for entry in pos.entries}
+
+    def _tag_entry_order(
+        self,
+        positions: Mapping[str, Position],
+        symbol: str,
+        before_entry_ids: set[int],
+        order_id: int,
+    ):
+        pos = positions.get(symbol)
+        if pos is None:
+            return
+        for entry in pos.entries:
+            if id(entry) not in before_entry_ids and entry.entry_order_id is None:
+                entry.entry_order_id = order_id
+
+    def _tag_exit_order(self, trade_start: int, order_id: int):
+        for idx in range(trade_start, len(self.trades)):
+            trade = self.trades[idx]
+            if trade.exit_order_id is None:
+                self.trades[idx] = trade._replace(exit_order_id=order_id)
 
     def _invalidate_mv_cache(self):
         self._cached_long_mv = None
@@ -1228,10 +1263,11 @@ class Portfolio:
             exit_shares = min(shares, held_short)
             if exit_shares <= 0:
                 return None
+            trade_start = len(self.trades)
             covered = self._cover(date, symbol, exit_shares, fill_price)
             if not covered.filled_shares:
                 return None
-            return self._add_order(
+            order = self._add_order(
                 date=date,
                 symbol=symbol,
                 type="buy",
@@ -1243,6 +1279,10 @@ class Portfolio:
                 market_price=market_price,
                 fill_price=fill_price,
             )
+            self._tag_exit_order(trade_start, order.id)
+            return order
+        before_long_entries = self._entry_ids(self.long_positions, symbol)
+        trade_start = len(self.trades)
         covered = self._cover(date, symbol, shares, fill_price)
         bought_shares = self._long(
             date,
@@ -1271,6 +1311,10 @@ class Portfolio:
             market_price=market_price,
             fill_price=fill_price,
         )
+        self._tag_entry_order(
+            self.long_positions, symbol, before_long_entries, order.id
+        )
+        self._tag_exit_order(trade_start, order.id)
         return order
 
     def _cover(
@@ -1347,6 +1391,7 @@ class Portfolio:
             mfe=mfe,
             initial_stop=entry.initial_stop,
             uses_absolute_stops=entry.uses_absolute_stops,
+            entry_order_id=entry.entry_order_id,
         )
         self._invalidate_mv_cache()
 
@@ -1483,10 +1528,11 @@ class Portfolio:
             exit_shares = min(shares, held_long)
             if exit_shares <= 0:
                 return None
+            trade_start = len(self.trades)
             sold = self._sell_existing(date, symbol, exit_shares, fill_price)
             if not sold.filled_shares:
                 return None
-            return self._add_order(
+            order = self._add_order(
                 date=date,
                 symbol=symbol,
                 type="sell",
@@ -1498,6 +1544,10 @@ class Portfolio:
                 market_price=market_price,
                 fill_price=fill_price,
             )
+            self._tag_exit_order(trade_start, order.id)
+            return order
+        before_short_entries = self._entry_ids(self.short_positions, symbol)
+        trade_start = len(self.trades)
         sold = self._sell_existing(date, symbol, shares, fill_price)
         short_shares = self._short(
             date,
@@ -1525,6 +1575,10 @@ class Portfolio:
             market_price=market_price,
             fill_price=fill_price,
         )
+        self._tag_entry_order(
+            self.short_positions, symbol, before_short_entries, order.id
+        )
+        self._tag_exit_order(trade_start, order.id)
         return order
 
     def _sell_existing(
@@ -1601,6 +1655,7 @@ class Portfolio:
             mfe=mfe,
             initial_stop=entry.initial_stop,
             uses_absolute_stops=entry.uses_absolute_stops,
+            entry_order_id=entry.entry_order_id,
         )
         self._invalidate_mv_cache()
 
@@ -1697,6 +1752,9 @@ class Portfolio:
         ind_scope: Optional[IndicatorScope] = None,
         sym_end_index: Optional[Mapping[str, int]] = None,
         slippage_model: Optional["SlippageModel"] = None,
+        *,
+        close_long: bool = True,
+        close_short: bool = True,
     ):
         """Exits any long and short positions for ``symbol`` at
         ``buy_fill_price`` and ``sell_fill_price``.
@@ -1704,9 +1762,10 @@ class Portfolio:
         When ``slippage_model`` is set, both fills are adjusted by it. Share
         adjustments are ignored because the positions are exited in full. The
         unadjusted prices are recorded as ``market_price`` on the resulting
-        :class:`.Order`\\ s.
+        :class:`.Order`\\ s. ``close_long``/``close_short`` allow timing a
+        single side when only that exit price is an Open price.
         """
-        if symbol in self.long_positions:
+        if close_long and symbol in self.long_positions:
             long_shares = self.long_positions[symbol].shares
             fill_price = sell_fill_price
             if slippage_model is not None:
@@ -1727,7 +1786,7 @@ class Portfolio:
                 fill_price=fill_price,
                 market_price=sell_fill_price,
             )
-        if symbol in self.short_positions:
+        if close_short and symbol in self.short_positions:
             short_shares = self.short_positions[symbol].shares
             fill_price = buy_fill_price
             if slippage_model is not None:
@@ -2259,6 +2318,54 @@ class Portfolio:
                 pos.entries.remove(entry)
             self._remove_stop_data(entry)
             self._update_position(pos)
+        # Time stops configured to exit at Open have no intrabar dependency:
+        # they run at the same Open phase as opening-gap exits, before any
+        # scheduled exit/entry and before High/Low stop checks.
+        executed.clear()
+        for pos in itertools.chain(
+            self.long_positions.values(), self.short_positions.values()
+        ):
+            can_price = priceable.get(pos.symbol)
+            if can_price is None:
+                can_price = self._can_price_stops(
+                    price_scope, pos.symbol, date
+                )
+                priceable[pos.symbol] = can_price
+            if not can_price:
+                continue
+            for entry in list(pos.entries):
+                if entry.id in triggered_entry_ids:
+                    continue
+                for stop in entry.stops:
+                    if (
+                        stop.stop_type != StopType.BAR
+                        or stop.fill_price is not PriceType.OPEN
+                    ):
+                        continue
+                    triggered, fill_price = self._trigger_stop(
+                        date,
+                        price_scope,
+                        pos,
+                        entry,
+                        stop,
+                        col_scope,
+                        sym_end_index,
+                        ind_scope,
+                        slippage_model,
+                    )
+                    if self._record_stops:
+                        self._capture_stop(date, entry, stop, fill_price)
+                    if triggered:
+                        executed.append((pos, entry))
+                        triggered_entry_ids.add(entry.id)
+                        break
+        for pos, entry in executed:
+            if pos.entries and pos.entries[0] is entry:
+                pos.entries.popleft()
+            else:
+                pos.entries.remove(entry)
+            self._remove_stop_data(entry)
+            self._update_position(pos)
 
     def check_intrabar_stops(
         self,
@@ -2332,6 +2439,8 @@ class Portfolio:
                     continue
                 for stop in entry.stops:
                     if stop.stop_type != StopType.BAR:
+                        continue
+                    if stop.fill_price is PriceType.OPEN:
                         continue
                     triggered, fill_price = self._trigger_stop(
                         date,
@@ -2521,6 +2630,7 @@ class Portfolio:
         assert fill_price is not None
         order_type: Literal["buy", "sell"]
         stop_shares = entry.shares
+        trade_start = len(self.trades)
         if stop.pos_type == "long":
             if stop.limit_price is not None and fill_price < stop.limit_price:
                 return False, fill_price
@@ -2553,7 +2663,7 @@ class Portfolio:
         else:
             _unreachable_order_stop_type: Never = stop.stop_type
             raise ValueError(f"Unknown stop type: {stop.stop_type}")
-        self._add_order(
+        order = self._add_order(
             date=date,
             symbol=pos.symbol,
             type=order_type,
@@ -2565,6 +2675,7 @@ class Portfolio:
             market_price=market_price,
             fill_price=fill_price,
         )
+        self._tag_exit_order(trade_start, order.id)
         return True, fill_price
 
     def _trigger_bar_stop(
