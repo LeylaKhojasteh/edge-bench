@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from importlib import metadata
 from typing import Any
 
 import numpy as np
@@ -37,6 +38,10 @@ class EngineError(RuntimeError):
     """Raised when a PyBroker run cannot be configured."""
 
 
+EXPECTED_PYBROKER_VERSION = "2.0.3+edgebench.1"
+EXPECTED_PYBROKER_PATCH = "absolute-stops-event-order-1"
+
+
 @dataclass
 class OptimizationOutcome:
     best_params: dict[str, Any]
@@ -45,7 +50,55 @@ class OptimizationOutcome:
     internal_params: dict[str, Any]
 
 
+def pybroker_runtime_info() -> dict[str, Any]:
+    """Returns the actual installed engine build and stop execution policy."""
+    try:
+        installed_version = metadata.version("lib-pybroker")
+    except metadata.PackageNotFoundError:
+        installed_version = None
+    return {
+        "name": "lib-pybroker",
+        "version": getattr(pybroker, "__version__", None),
+        "installed_version": installed_version,
+        "patch": getattr(pybroker, "EDGEBENCH_PATCH", None),
+        "stop_execution_policy": getattr(pybroker, "STOP_EXECUTION_POLICY", None),
+    }
+
+
+def validate_pybroker_runtime() -> dict[str, Any]:
+    """Fails clearly when the installed PyBroker is not the pinned build."""
+    info = pybroker_runtime_info()
+    problems: list[str] = []
+    if info["version"] != EXPECTED_PYBROKER_VERSION:
+        problems.append(
+            f"pybroker.__version__ is {info['version']!r}, expected {EXPECTED_PYBROKER_VERSION!r}"
+        )
+    if info["installed_version"] != EXPECTED_PYBROKER_VERSION:
+        problems.append(
+            "installed lib-pybroker metadata version is "
+            f"{info['installed_version']!r}, expected {EXPECTED_PYBROKER_VERSION!r}"
+        )
+    if info["patch"] != EXPECTED_PYBROKER_PATCH:
+        problems.append(
+            f"engine patch identifier is {info['patch']!r}, expected {EXPECTED_PYBROKER_PATCH!r}"
+        )
+    if not _pybroker_supports_absolute_stops():
+        problems.append("installed PyBroker lacks absolute price stop support")
+    if not isinstance(info["stop_execution_policy"], Mapping):
+        problems.append("engine stop execution policy metadata is missing")
+    if problems:
+        raise EngineError(
+            "Incompatible PyBroker engine: "
+            + "; ".join(problems)
+            + ". Install the pinned build from ./vendor/pybroker-2.0.3 "
+            "(for example: pip install --no-deps --force-reinstall "
+            "./vendor/pybroker-2.0.3)."
+        )
+    return info
+
+
 def configure_output(*, quiet: bool = True) -> None:
+    validate_pybroker_runtime()
     if quiet:
         pybroker.disable_logging()
         pybroker.disable_progress_bar()
@@ -116,6 +169,7 @@ def make_config(
     timeframe: str | None = None,
     symbols: list[str] | tuple[str, ...] | None = None,
 ) -> StrategyConfig:
+    validate_pybroker_runtime()
     sizing = settings["sizing"]
     if float(sizing["initial_cash"]) <= 0:
         raise EngineError("initial_cash must be positive")
@@ -200,8 +254,8 @@ def _set_stops(ctx: ExecContext, risk: Mapping[str, Any]) -> None:
     if uses_absolute and not _pybroker_supports_absolute_stops():
         raise EngineError(
             "This strategy uses absolute price stops or R-based targets, which "
-            "require the vendored PyBroker 2.0.3 build in vendor/pybroker-2.0.3. "
-            "See README.md for the experimental PYTHONPATH setup."
+            "require the pinned PyBroker build from ./vendor/pybroker-2.0.3 "
+            f"(lib-pybroker=={EXPECTED_PYBROKER_VERSION})."
         )
     if (
         stop_loss is not None

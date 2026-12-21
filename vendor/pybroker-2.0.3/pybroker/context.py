@@ -1293,7 +1293,7 @@ class ExecContext:
         bar the exit order fills would close the position first, leaving the
         scheduled order to open a position in the opposite direction.
         """
-        if target_shares > 0:
+        if target_shares > 0 and not self._portfolio.ordered_stops_enabled:
             return
         self._exit_stop_pos = pos
         self._exiting_pos = True
@@ -1896,6 +1896,15 @@ class ExecContext:
             # flipping the position to the opposite side.
             exit_pos_type = self._exit_stop_pos.type
             self._exit_stop_pos = None
+        elif self._portfolio.ordered_stops_enabled:
+            if sell_shares is not None and sell_shares > 0:
+                pos = self.long_pos()
+                if pos is not None and sell_shares <= pos.shares:
+                    exit_pos_type = "long"
+            elif buy_shares is not None and buy_shares > 0:
+                pos = self.short_pos()
+                if pos is not None and buy_shares <= pos.shares:
+                    exit_pos_type = "short"
         return ExecResult(
             symbol=self.symbol,
             date=self._curr_date,

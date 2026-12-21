@@ -112,4 +112,22 @@ from pybroker.vect import (
     sumv as sumv,
 )
 
-__version__ = "2.0.3"
+__version__ = "2.0.3+edgebench.1"
+EDGEBENCH_PATCH = "absolute-stops-event-order-1"
+STOP_EXECUTION_POLICY = {
+    "ordered_threshold": "strategies using fixed-price or R-based stops",
+    "event_order": [
+        "open_gap_stops",
+        "scheduled_exit_orders_and_persistent_exits",
+        "mixed_close_and_open_orders",
+        "scheduled_entry_orders_and_persistent_entries",
+        "intrabar_ohlc_stops",
+    ],
+    "gap_fill": "open",
+    "same_bar_priority": "opening_gap_then_stop_loss",
+    "entry_bar": "active_for_open_fills",
+    "non_open_fill": "orders_after_intrabar_stops_stops_start_next_bar",
+    "invalid_entry": "reject_entry_component_without_blocking_exit",
+    "validation_prices": "entry_reference_and_slipped_fill",
+    "legacy_stops": "pybroker_2.0.3_unchanged",
+}

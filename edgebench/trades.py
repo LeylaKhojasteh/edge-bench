@@ -42,6 +42,8 @@ TRADE_COLUMNS = [
     "mfe_bps",
     "initial_risk",
     "r_multiple",
+    "initial_stop_loss",
+    "risk_basis",
 ]
 
 
@@ -173,9 +175,40 @@ def build_trades(
         carry = cost.carry_fraction_per_day * entry_notional * holding_days
         net_pnl = gross_pnl - spread_cost - slippage_cost - commission - carry
 
-        risk = atr_by_key.get((symbol, entry_date))
-        initial_risk = (
-            float(risk) * shares * multiplier if risk is not None and np.isfinite(risk) else np.nan
+        uses_absolute = bool(getattr(trade, "uses_absolute_stops", False))
+        raw_initial_stop = getattr(trade, "initial_stop", None)
+        initial_stop_value = (
+            float(raw_initial_stop)
+            if raw_initial_stop is not None and pd.notna(raw_initial_stop)
+            else np.nan
+        )
+        if uses_absolute:
+            risk_distance = (
+                abs(executed_entry - initial_stop_value)
+                if np.isfinite(initial_stop_value)
+                else np.nan
+            )
+            risk_amount = risk_distance * shares * multiplier
+            if np.isfinite(risk_amount) and risk_amount > 0 and initial_stop_value > 0:
+                initial_risk = float(risk_amount)
+                risk_basis = "initial_stop"
+            else:
+                initial_risk = np.nan
+                initial_stop_value = np.nan
+                risk_basis = "unavailable"
+        else:
+            risk = atr_by_key.get((symbol, entry_date))
+            initial_risk = (
+                float(risk) * shares * multiplier
+                if risk is not None and np.isfinite(risk)
+                else np.nan
+            )
+            initial_stop_value = np.nan
+            risk_basis = "atr"
+        r_multiple = (
+            float(net_pnl) / initial_risk
+            if np.isfinite(initial_risk) and initial_risk > 0
+            else np.nan
         )
         denom = shares * reference_entry
         mae_bps = float(trade.mae) / denom * 10_000.0 if denom else 0.0
@@ -220,7 +253,9 @@ def build_trades(
                 "mae_bps": mae_bps,
                 "mfe_bps": mfe_bps,
                 "initial_risk": initial_risk,
-                "r_multiple": net_pnl / initial_risk if initial_risk > 0 else np.nan,
+                "r_multiple": r_multiple,
+                "initial_stop_loss": initial_stop_value,
+                "risk_basis": risk_basis,
             }
         )
     if not rows:

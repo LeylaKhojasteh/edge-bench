@@ -91,8 +91,9 @@ Risk exits can be set on the bar that opens a position:
   Requires a stop loss.
 Choose one loss method and one profit method; never mix two methods on the
 same side. Absolute/R levels are checked on OHLC and must be on the correct
-side of the next Open, otherwise the entry order is rejected. Do not combine
-absolute/R stops with stop_loss_limit, stop_loss_exit_price,
+side of both the entry reference price and the slipped fill; otherwise the
+new-entry component is rejected and a warning states the reason. Do not
+combine absolute/R stops with stop_loss_limit, stop_loss_exit_price,
 stop_profit_limit, or stop_profit_exit_price.
 """
 

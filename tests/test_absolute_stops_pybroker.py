@@ -9,10 +9,8 @@ from pybroker import ExecContext, PriceType, Strategy, StrategyConfig
 from pybroker.portfolio import Stop
 from pybroker.slippage import SlippageContext, SlippageModel
 
-ABSOLUTE_STOPS = "price" in Stop._fields and "r_multiple" in Stop._fields
-pytestmark = pytest.mark.skipif(
-    not ABSOLUTE_STOPS,
-    reason="requires the vendored PyBroker 2.0.3 absolute-stop build",
+assert "price" in Stop._fields and "r_multiple" in Stop._fields, (
+    "The pinned lib-pybroker build with absolute stops is not installed."
 )
 
 
@@ -29,6 +27,8 @@ def _run(
     *,
     fee: float = 0.0,
     slippage_bps: float = 0.0,
+    execute_fn=None,
+    exit_on_last_bar: bool = False,
 ):
     frame = _make_df(rows)
 
@@ -43,6 +43,9 @@ def _run(
         round_fill_price=False,
         round_test_result=False,
         return_stops=True,
+        exit_on_last_bar=exit_on_last_bar,
+        exit_sell_fill_price=PriceType.OPEN,
+        exit_cover_fill_price=PriceType.OPEN,
     )
     strategy = Strategy(
         frame,
@@ -60,12 +63,17 @@ def _run(
 
         strategy.set_slippage_model(TestSlippage())
 
-    def execute(ctx: ExecContext):
-        if ctx.session.get("signaled"):
-            return
-        if ctx.long_pos() is None and ctx.short_pos() is None:
-            ctx.session["signaled"] = True
-            setup(ctx)
+    if execute_fn is None:
+
+        def execute(ctx: ExecContext):
+            if ctx.session.get("signaled"):
+                return
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["signaled"] = True
+                setup(ctx)
+
+    else:
+        execute = execute_fn
 
     strategy.add_execution(execute, ["TEST"])
     with warnings.catch_warnings(record=True) as caught:
@@ -284,7 +292,7 @@ def test_stop_profit_r_uses_actual_entry(side, setup, bars, expected_exit):
         (
             _long_sl,
             2270.0,
-            "stop_loss_price 2280.0 must be below the long entry price",
+            "stop_loss_price 2280.0 must be below the long entry reference price 2270.0",
         ),
         (
             lambda ctx: (
@@ -293,7 +301,7 @@ def test_stop_profit_r_uses_actual_entry(side, setup, bars, expected_exit):
                 setattr(ctx, "stop_profit_price", 2300.0),
             ),
             2310.0,
-            "stop_profit_price 2300.0 must be above the long entry price",
+            "stop_profit_price 2300.0 must be above the long entry reference price 2310.0",
         ),
     ],
 )
@@ -468,6 +476,278 @@ def test_trailing_stop_remains_available_with_absolute_stop():
     trade = result.trades.iloc[0]
     assert trade.stop == "trailing"
     assert float(trade.exit) == pytest.approx(2352.0)
+
+
+def test_scheduled_open_exit_precedes_intrabar_stop_hit():
+    def execute(ctx: ExecContext):
+        if not ctx.session.get("entered"):
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["entered"] = True
+                _long_sl(ctx)
+        elif not ctx.session.get("exited") and ctx.long_pos() is not None:
+            ctx.session["exited"] = True
+            ctx.sell_fill_price = PriceType.OPEN
+            ctx.sell_all_shares()
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2305.0,
+        "low": 2270.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, None, execute_fn=execute)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2300.0
+    assert trade.stop is None
+    assert (result.orders["order_type"] == "stop_loss").sum() == 0
+
+
+def test_open_gap_stop_precedes_scheduled_exit():
+    def execute(ctx: ExecContext):
+        if not ctx.session.get("entered"):
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["entered"] = True
+                _long_sl(ctx)
+        elif not ctx.session.get("exited") and ctx.long_pos() is not None:
+            ctx.session["exited"] = True
+            ctx.sell_fill_price = PriceType.OPEN
+            ctx.sell_all_shares()
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2260.0,
+        "high": 2270.0,
+        "low": 2250.0,
+        "close": 2265.0,
+    }
+    result, _ = _run(rows, None, execute_fn=execute)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2260.0
+    assert trade.stop == "loss"
+    assert (result.orders["type"] == "sell").sum() == 1
+
+
+def test_rejected_entry_component_does_not_block_valid_exit():
+    def execute(ctx: ExecContext):
+        if not ctx.session.get("entered"):
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["entered"] = True
+                ctx.sell_shares = 1.0
+                ctx.sell_fill_price = PriceType.OPEN
+                ctx.stop_loss_price = 2330.0
+        elif not ctx.session.get("flipped") and ctx.short_pos() is not None:
+            ctx.session["flipped"] = True
+            ctx.buy_shares = 2.0
+            ctx.buy_fill_price = PriceType.OPEN
+            ctx.stop_loss_price = 2310.0
+
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2305.0,
+        "high": 2308.0,
+        "low": 2300.0,
+        "close": 2305.0,
+    }
+    rows[4] = {
+        "open": 2305.0,
+        "high": 2310.0,
+        "low": 2300.0,
+        "close": 2305.0,
+    }
+    result, caught = _run(rows, None, execute_fn=execute)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert trade.type == "short"
+    assert float(trade.exit) == 2305.0
+    assert trade.stop is None
+    assert (result.orders["type"] == "buy").sum() == 1
+    assert result.orders.loc[result.orders["type"] == "buy", "shares"].sum() == 1
+    assert any(
+        "Rejected buy order" in str(item.message) and "stop_loss_price 2310.0" in str(item.message)
+        for item in caught
+    )
+
+
+def test_entry_validation_checks_raw_open_even_when_slipped_fill_is_valid():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2270.0,
+        "high": 2295.0,
+        "low": 2265.0,
+        "close": 2290.0,
+    }
+    result, caught = _run(rows, setup, slippage_bps=200.0)
+    assert result.trades.empty
+    assert result.orders.empty
+    assert any(
+        "must be below the long entry reference price 2270.0" in str(item.message)
+        for item in caught
+    )
+
+
+def test_entry_validation_checks_slipped_fill_price():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_profit_price = 2300.0
+
+    rows = [dict(row) for row in BASE]
+    rows[3] = {
+        "open": 2290.0,
+        "high": 2305.0,
+        "low": 2285.0,
+        "close": 2300.0,
+    }
+    result, caught = _run(rows, setup, slippage_bps=200.0)
+    assert result.trades.empty
+    assert result.orders.empty
+    assert any(
+        "must be above the long executed entry price" in str(item.message) for item in caught
+    )
+
+
+def test_partial_exit_then_remaining_stop_same_bar():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 2.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2280.0
+
+    def execute(ctx: ExecContext):
+        if not ctx.session.get("entered"):
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["entered"] = True
+                setup(ctx)
+        elif not ctx.session.get("partial") and ctx.long_pos() is not None:
+            ctx.session["partial"] = True
+            ctx.sell_shares = 1.0
+            ctx.sell_fill_price = PriceType.OPEN
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2305.0,
+        "low": 2270.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, None, execute_fn=execute)
+    assert len(result.trades) == 2
+    ordered = result.trades.sort_values("exit")
+    assert [float(value) for value in ordered["exit"]] == [2280.0, 2300.0]
+    assert [float(value) for value in ordered["shares"]] == [1.0, 1.0]
+    assert ordered.iloc[0]["stop"] == "loss"
+    assert pd.isna(ordered.iloc[1]["stop"])
+    assert all(float(value) == 2280.0 for value in ordered["initial_stop"])
+    assert bool(ordered.iloc[0]["uses_absolute_stops"])
+
+
+def test_forced_end_of_backtest_exit_with_absolute_stop():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2200.0
+
+    rows = [dict(row) for row in BASE]
+    rows[5] = {
+        "open": 2290.0,
+        "high": 2295.0,
+        "low": 2288.0,
+        "close": 2292.0,
+    }
+    result, _ = _run(rows, setup, exit_on_last_bar=True)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2290.0
+    assert trade.stop is None
+    assert float(trade.initial_stop) == 2200.0
+
+
+def test_initial_stop_metadata_survives_stop_cancel():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2200.0
+
+    def execute(ctx: ExecContext):
+        if not ctx.session.get("entered"):
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["entered"] = True
+                setup(ctx)
+        elif not ctx.session.get("canceled") and ctx.long_pos() is not None:
+            ctx.session["canceled"] = True
+            ctx.cancel_stops("TEST")
+
+    result, _ = _run(rows=BASE, setup=None, execute_fn=execute, exit_on_last_bar=True)
+    trade = result.trades.iloc[0]
+    assert trade.stop is None
+    assert float(trade.initial_stop) == 2200.0
+    assert bool(trade.uses_absolute_stops)
+
+
+def test_profit_only_new_interface_has_no_initial_stop():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_profit_price = 2330.0
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2320.0,
+        "high": 2350.0,
+        "low": 2310.0,
+        "close": 2340.0,
+    }
+    result, _ = _run(rows, setup)
+    trade = result.trades.iloc[0]
+    assert trade.stop == "profit"
+    assert bool(trade.uses_absolute_stops)
+    assert trade.initial_stop is None or pd.isna(trade.initial_stop)
+
+
+def test_non_open_exit_runs_after_intrabar_stops():
+    def execute(ctx: ExecContext):
+        if not ctx.session.get("entered"):
+            if ctx.long_pos() is None and ctx.short_pos() is None:
+                ctx.session["entered"] = True
+                _long_sl(ctx)
+        elif not ctx.session.get("exited") and ctx.long_pos() is not None:
+            ctx.session["exited"] = True
+            ctx.sell_fill_price = PriceType.CLOSE
+            ctx.sell_all_shares()
+
+    rows = [dict(row) for row in BASE]
+    rows[4] = {
+        "open": 2300.0,
+        "high": 2305.0,
+        "low": 2270.0,
+        "close": 2290.0,
+    }
+    result, _ = _run(rows, None, execute_fn=execute)
+    assert len(result.trades) == 1
+    trade = result.trades.iloc[0]
+    assert float(trade.exit) == 2280.0
+    assert trade.stop == "loss"
+
+
+def test_time_stop_combines_with_absolute_stop():
+    def setup(ctx: ExecContext):
+        ctx.buy_shares = 1.0
+        ctx.buy_fill_price = PriceType.OPEN
+        ctx.stop_loss_price = 2200.0
+        ctx.hold_bars = 1
+
+    rows = [dict(row) for row in BASE]
+    result, _ = _run(rows, setup)
+    trade = result.trades.iloc[0]
+    assert trade.stop == "bar"
+    assert pd.Timestamp(trade.exit_date) == pd.Timestamp("2024-01-01 04:00")
 
 
 def test_legacy_distance_stop_behavior_is_preserved():

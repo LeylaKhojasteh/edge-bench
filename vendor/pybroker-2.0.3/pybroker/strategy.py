@@ -903,72 +903,150 @@ class BacktestMixin:
                     buy_sched[date].sort(key=_sort_by_buy_score, reverse=True)
             if is_sell_sched and config.max_short_positions is not None:
                 sell_sched[date].sort(key=_sort_by_sell_score, reverse=True)
-            portfolio.check_stops(
-                date,
-                price_scope,
-                col_scope,
-                sym_end_index,
-                ind_scope=ind_scope,
-                slippage_model=slippage_model,
-            )
-            if is_cover_sched:
-                self._place_buy_orders(
+            if portfolio.ordered_stops_enabled:
+                portfolio.check_open_stops(
+                    date,
+                    price_scope,
+                    col_scope,
+                    sym_end_index,
+                    ind_scope=ind_scope,
+                    slippage_model=slippage_model,
+                )
+                for phase in ("exit", "mixed", "entry"):
+                    self._place_scheduled_orders_phase(
+                        date=date,
+                        phase=phase,
+                        open_orders=True,
+                        cover_sched=cover_sched,
+                        buy_sched=buy_sched,
+                        sell_sched=sell_sched,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        sym_end_index=sym_end_index,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                    )
+                    self._process_persistent_orders(
+                        date=date,
+                        sym_end_index=sym_end_index,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                        phase=phase,
+                        open_orders=True,
+                    )
+                portfolio.check_intrabar_stops(
+                    date,
+                    price_scope,
+                    col_scope,
+                    sym_end_index,
+                    ind_scope=ind_scope,
+                    slippage_model=slippage_model,
+                )
+                for phase in ("exit", "mixed", "entry"):
+                    self._place_scheduled_orders_phase(
+                        date=date,
+                        phase=phase,
+                        open_orders=False,
+                        cover_sched=cover_sched,
+                        buy_sched=buy_sched,
+                        sell_sched=sell_sched,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        sym_end_index=sym_end_index,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                    )
+                    self._process_persistent_orders(
+                        date=date,
+                        sym_end_index=sym_end_index,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                        phase=phase,
+                        open_orders=False,
+                    )
+            else:
+                portfolio.check_stops(
+                    date,
+                    price_scope,
+                    col_scope,
+                    sym_end_index,
+                    ind_scope=ind_scope,
+                    slippage_model=slippage_model,
+                )
+                if is_cover_sched:
+                    self._place_buy_orders(
+                        date=date,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        sym_end_index=sym_end_index,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        buy_sched=cover_sched,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                    )
+                if is_sell_sched:
+                    self._place_sell_orders(
+                        date=date,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        sym_end_index=sym_end_index,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        sell_sched=sell_sched,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                    )
+                if is_buy_sched:
+                    self._place_buy_orders(
+                        date=date,
+                        price_scope=price_scope,
+                        col_scope=col_scope,
+                        ind_scope=ind_scope,
+                        sym_end_index=sym_end_index,
+                        slippage_model=slippage_model,
+                        pending_order_scope=pending_order_scope,
+                        buy_sched=buy_sched,
+                        portfolio=portfolio,
+                        enable_fractional_shares=enable_fractional_shares,
+                    )
+                self._process_persistent_orders(
                     date=date,
+                    sym_end_index=sym_end_index,
                     price_scope=price_scope,
                     col_scope=col_scope,
                     ind_scope=ind_scope,
-                    sym_end_index=sym_end_index,
                     slippage_model=slippage_model,
                     pending_order_scope=pending_order_scope,
-                    buy_sched=cover_sched,
                     portfolio=portfolio,
                     enable_fractional_shares=enable_fractional_shares,
                 )
-            if is_sell_sched:
-                self._place_sell_orders(
-                    date=date,
-                    price_scope=price_scope,
-                    col_scope=col_scope,
+                portfolio.check_entry_bar_stops(
+                    date,
+                    price_scope,
+                    col_scope,
+                    sym_end_index,
                     ind_scope=ind_scope,
-                    sym_end_index=sym_end_index,
                     slippage_model=slippage_model,
-                    pending_order_scope=pending_order_scope,
-                    sell_sched=sell_sched,
-                    portfolio=portfolio,
-                    enable_fractional_shares=enable_fractional_shares,
                 )
-            if is_buy_sched:
-                self._place_buy_orders(
-                    date=date,
-                    price_scope=price_scope,
-                    col_scope=col_scope,
-                    ind_scope=ind_scope,
-                    sym_end_index=sym_end_index,
-                    slippage_model=slippage_model,
-                    pending_order_scope=pending_order_scope,
-                    buy_sched=buy_sched,
-                    portfolio=portfolio,
-                    enable_fractional_shares=enable_fractional_shares,
-                )
-            self._process_persistent_orders(
-                date=date,
-                sym_end_index=sym_end_index,
-                price_scope=price_scope,
-                col_scope=col_scope,
-                ind_scope=ind_scope,
-                slippage_model=slippage_model,
-                pending_order_scope=pending_order_scope,
-                portfolio=portfolio,
-                enable_fractional_shares=enable_fractional_shares,
-            )
-            portfolio.check_entry_bar_stops(
-                date,
-                price_scope,
-                col_scope,
-                sym_end_index,
-                ind_scope=ind_scope,
-                slippage_model=slippage_model,
-            )
             portfolio.capture_bar(
                 date, col_scope, sym_end_index, price_scope=price_scope
             )
@@ -1006,6 +1084,8 @@ class BacktestMixin:
                 result = ctx.to_result()
                 if result is None:
                     continue
+                if self._result_uses_absolute_stops(result):
+                    portfolio.enable_ordered_stops()
                 if result.buy_shares is not None:
                     if result.cover:
                         cover_results.append(result)
@@ -1196,6 +1276,119 @@ class BacktestMixin:
             return None
         return master_dates[loc + delay]
 
+    @staticmethod
+    def _result_uses_absolute_stops(result: ExecResult) -> bool:
+        for stops in (result.long_stops, result.short_stops):
+            if stops and any(
+                stop.price is not None or stop.r_multiple is not None
+                for stop in stops
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def _pending_order_is_open(pending: PendingOrder) -> bool:
+        return pending.fill_price is PriceType.OPEN
+
+    @staticmethod
+    def _pending_order_phase(
+        pending: PendingOrder, portfolio: Portfolio
+    ) -> str:
+        if pending.type == "buy":
+            if pending.exit_pos_type == "short":
+                return "exit"
+            pos = portfolio.short_positions.get(pending.symbol)
+            held = Decimal() if pos is None else pos.shares
+            if held > 0:
+                return "exit" if pending.shares <= held else "mixed"
+            return "entry"
+        if pending.exit_pos_type == "long":
+            return "exit"
+        pos = portfolio.long_positions.get(pending.symbol)
+        held = Decimal() if pos is None else pos.shares
+        if held > 0:
+            return "exit" if pending.shares <= held else "mixed"
+        return "entry"
+
+    def _place_scheduled_orders_phase(
+        self,
+        *,
+        date: np.datetime64,
+        phase: str,
+        open_orders: bool,
+        cover_sched: dict[np.datetime64, list[ExecResult]],
+        buy_sched: dict[np.datetime64, list[ExecResult]],
+        sell_sched: dict[np.datetime64, list[ExecResult]],
+        price_scope: PriceScope,
+        col_scope: ColumnScope,
+        ind_scope: IndicatorScope,
+        sym_end_index: Mapping[str, int],
+        slippage_model: Optional[SlippageModel],
+        pending_order_scope: PendingOrderScope,
+        portfolio: Portfolio,
+        enable_fractional_shares: bool,
+    ):
+        for sched, kind in (
+            (cover_sched, "buy"),
+            (sell_sched, "sell"),
+            (buy_sched, "buy"),
+        ):
+            if date not in sched:
+                continue
+            selected: list[ExecResult] = []
+            remaining: list[ExecResult] = []
+            for result in sched[date]:
+                pending_id = result.pending_order_id
+                pending = (
+                    pending_order_scope.get(pending_id)
+                    if pending_id is not None
+                    and pending_order_scope.contains(pending_id)
+                    else None
+                )
+                if pending is None:
+                    continue
+                if self._pending_order_is_open(pending) != open_orders:
+                    remaining.append(result)
+                    continue
+                if self._pending_order_phase(pending, portfolio) == phase:
+                    selected.append(result)
+                else:
+                    remaining.append(result)
+            if remaining:
+                sched[date] = remaining
+            else:
+                del sched[date]
+            if not selected:
+                continue
+            batch: dict[np.datetime64, list[ExecResult]] = defaultdict(list)
+            batch[date] = selected
+            if kind == "buy":
+                self._place_buy_orders(
+                    date=date,
+                    price_scope=price_scope,
+                    col_scope=col_scope,
+                    ind_scope=ind_scope,
+                    sym_end_index=sym_end_index,
+                    slippage_model=slippage_model,
+                    pending_order_scope=pending_order_scope,
+                    buy_sched=batch,
+                    portfolio=portfolio,
+                    enable_fractional_shares=enable_fractional_shares,
+                )
+            else:
+                self._place_sell_orders(
+                    date=date,
+                    price_scope=price_scope,
+                    col_scope=col_scope,
+                    ind_scope=ind_scope,
+                    sym_end_index=sym_end_index,
+                    slippage_model=slippage_model,
+                    pending_order_scope=pending_order_scope,
+                    sell_sched=batch,
+                    portfolio=portfolio,
+                    enable_fractional_shares=enable_fractional_shares,
+                )
+
     def _place_buy_orders(
         self,
         date: np.datetime64,
@@ -1323,6 +1516,8 @@ class BacktestMixin:
         pending_order_scope: PendingOrderScope,
         portfolio: Portfolio,
         enable_fractional_shares: bool,
+        phase: Optional[str] = None,
+        open_orders: Optional[bool] = None,
     ):
         if not pending_order_scope.has_orders():
             return
@@ -1331,6 +1526,16 @@ class BacktestMixin:
             pending_order_scope.orders(), key=_pending_order_priority
         ):
             if pending.exec_date > date:
+                continue
+            if (
+                open_orders is not None
+                and self._pending_order_is_open(pending) != open_orders
+            ):
+                continue
+            if (
+                phase is not None
+                and self._pending_order_phase(pending, portfolio) != phase
+            ):
                 continue
             first_attempt = not pending_order_scope.was_attempted(pending.id)
             if pending.exec_date == date and not first_attempt:
@@ -3577,6 +3782,10 @@ class Strategy(
             portfolio.trades, columns=Trade._fields, index="id"
         )
         trades_df["bars"] = trades_df["bars"].astype(int)
+        if "initial_stop" in trades_df.columns:
+            trades_df["initial_stop"] = pd.to_numeric(
+                trades_df["initial_stop"], errors="coerce"
+            )
         for col in (
             "entry",
             "exit",

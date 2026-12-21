@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 from pybroker import ExecContext, hyperparam, indicator
 from pybroker.portfolio import Stop
 
+from edgebench import engine
 from edgebench.research import (
     ResearchContext,
     run_backtest_job,
@@ -16,10 +18,8 @@ from edgebench.research import (
 )
 from edgebench.strategies import StrategySpec, register_strategy
 
-ABSOLUTE_STOPS = "price" in Stop._fields and "r_multiple" in Stop._fields
-pytestmark = pytest.mark.skipif(
-    not ABSOLUTE_STOPS,
-    reason="requires the vendored PyBroker 2.0.3 absolute-stop build",
+assert "price" in Stop._fields and "r_multiple" in Stop._fields, (
+    "The pinned lib-pybroker build with absolute stops is not installed."
 )
 
 ABS_STRATEGY = {
@@ -279,3 +279,181 @@ def test_backtest_walkforward_and_optimize_share_absolute_stop_logic(
     assert optimize_payload["optimization"]["best_params"]
     optimize_folds = optimize_payload["validation"]["folds"]
     assert len(optimize_folds) == 3
+
+
+def test_run_json_records_engine_version_patch_and_stop_policy(
+    context: ResearchContext, temp_output: Path
+):
+    _add_strategy(context, ABS_STRATEGY, build_abs_strategy)
+    run_id, payload = run_backtest_job(
+        symbols=["BTCUSDT"],
+        timeframe="1h",
+        strategy="fixture_abs",
+        params={"fast": 9, "slow": 20},
+        start="2024-01-01",
+        end="2024-02-29",
+        context=context,
+    )
+    run_json = json.loads((temp_output / "runs" / run_id / "run.json").read_text(encoding="utf-8"))
+    assert run_json["engine"]["name"] == "lib-pybroker"
+    assert run_json["engine"]["version"] == engine.EXPECTED_PYBROKER_VERSION
+    assert run_json["engine"]["installed_version"] == engine.EXPECTED_PYBROKER_VERSION
+    assert run_json["engine"]["patch"] == engine.EXPECTED_PYBROKER_PATCH
+    policy = run_json["engine"]["stop_execution_policy"]
+    assert policy["gap_fill"] == "open"
+    assert policy["same_bar_priority"] == "opening_gap_then_stop_loss"
+    assert payload["engine"] == run_json["engine"]
+
+
+def test_trade_ledger_real_risk_and_r_with_capture_off(context: ResearchContext, temp_output: Path):
+    _add_strategy(context, ABS_STRATEGY, build_abs_strategy)
+    context.settings["execution"].setdefault("capture", {})["stops"] = False
+    run_id, payload = run_backtest_job(
+        symbols=["BTCUSDT"],
+        timeframe="1h",
+        strategy="fixture_abs",
+        params={"fast": 9, "slow": 20},
+        start="2024-01-01",
+        end="2024-03-31",
+        context=context,
+    )
+    trades = pd.read_csv(temp_output / "runs" / run_id / "trades.csv")
+    assert not trades.empty
+    assert (trades["risk_basis"] == "initial_stop").all()
+    assert trades["initial_stop_loss"].notna().all()
+    assert (trades["initial_stop_loss"] > 0).all()
+    expected_risk = (
+        (trades["executed_entry"] - trades["initial_stop_loss"]).abs()
+        * trades["quantity"]
+        * trades["multiplier"]
+    )
+    assert np.allclose(trades["initial_risk"], expected_risk)
+    assert np.allclose(trades["r_multiple"], trades["net_pnl"] / trades["initial_risk"])
+    assert "stops" not in (payload.get("artifacts") or {})
+
+
+def test_legacy_strategy_keeps_atr_risk_basis(context: ResearchContext, temp_output: Path):
+    _add_strategy(context, ABS_STRATEGY, build_abs_strategy)
+    context.strategies["fixture_trend"] = {
+        "name": "fixture_trend",
+        "display_name": "Fixture Trend",
+        "description": "Neutral test-only trend strategy.",
+        "params": [
+            {"name": "fast", "default": 9, "low": 2, "high": 50, "step": 1},
+            {"name": "slow", "default": 20, "low": 3, "high": 200, "step": 1},
+        ],
+        "warmup": 25,
+    }
+    from edgebench.strategies import _build_ema_cross_ls
+
+    register_strategy(context.strategies["fixture_trend"])(_build_ema_cross_ls)
+    run_id, _ = run_backtest_job(
+        symbols=["BTCUSDT"],
+        timeframe="1h",
+        strategy="fixture_trend",
+        params={"fast": 9, "slow": 20},
+        start="2024-01-01",
+        end="2024-02-29",
+        context=context,
+    )
+    trades = pd.read_csv(temp_output / "runs" / run_id / "trades.csv")
+    assert not trades.empty
+    assert (trades["risk_basis"] == "atr").all()
+    assert trades["initial_stop_loss"].isna().all()
+    assert trades["initial_risk"].notna().any()
+
+
+def test_build_trades_partial_same_bar_and_missing_initial_stop():
+    from types import SimpleNamespace
+
+    from edgebench.trades import build_trades
+
+    date = pd.Timestamp("2024-01-01 00:00")
+    bars = pd.DataFrame(
+        {
+            "symbol": ["TEST", "TEST"],
+            "date": [date, date + pd.Timedelta(hours=1)],
+            "open": [100.0, 101.0],
+            "high": [102.0, 102.0],
+            "low": [98.0, 99.0],
+            "close": [100.0, 101.0],
+        }
+    )
+    orders = pd.DataFrame(
+        [
+            {
+                "symbol": "TEST",
+                "date": date,
+                "type": "buy",
+                "created": date,
+                "market_price": 100.0,
+            },
+            {
+                "symbol": "TEST",
+                "date": date,
+                "type": "sell",
+                "created": date,
+                "market_price": 102.0,
+            },
+        ]
+    )
+    base_trade = {
+        "type": "long",
+        "symbol": "TEST",
+        "entry_date": date,
+        "exit_date": date,
+        "entry": 100.0,
+        "exit": 102.0,
+        "shares": 0.5,
+        "pnl": 2.0,
+        "return_pct": 2.0,
+        "agg_pnl": 2.0,
+        "bars": 0,
+        "pnl_per_bar": 2.0,
+        "stop": None,
+        "mae": 0.0,
+        "mfe": 2.0,
+        "uses_absolute_stops": True,
+    }
+    trades = pd.DataFrame(
+        [
+            {**base_trade, "id": 1, "initial_stop": 98.0},
+            {**base_trade, "id": 2, "initial_stop": None},
+        ]
+    )
+    result = SimpleNamespace(trades=trades, orders=orders)
+    costs = {
+        "TEST": SimpleNamespace(
+            currency="USD",
+            spread_bps=0.0,
+            slippage_bps=0.0,
+            commission_fraction=0.0,
+            carry_fraction_per_day=0.0,
+        )
+    }
+    ledger = build_trades(
+        result,
+        bars,
+        run_id="run",
+        fold_id="test",
+        symbols=["TEST"],
+        costs=costs,
+        multipliers={"TEST": 2.0},
+    )
+    assert len(ledger) == 2
+    first = ledger.iloc[0]
+    assert first["risk_basis"] == "initial_stop"
+    assert first["initial_stop_loss"] == 98.0
+    assert first["initial_risk"] == pytest.approx(2.0)
+    assert first["r_multiple"] == pytest.approx(first["net_pnl"] / 2.0)
+    second = ledger.iloc[1]
+    assert second["risk_basis"] == "unavailable"
+    assert np.isnan(second["initial_risk"])
+    assert np.isnan(second["r_multiple"])
+    assert np.isnan(second["initial_stop_loss"])
+
+
+def test_runtime_guard_rejects_incompatible_pybroker(monkeypatch):
+    monkeypatch.setattr(engine.pybroker, "__version__", "2.0.3")
+    with pytest.raises(engine.EngineError, match="Incompatible PyBroker engine"):
+        engine.validate_pybroker_runtime()

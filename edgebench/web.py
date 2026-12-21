@@ -1248,7 +1248,10 @@ def _render_trades(payload: dict[str, Any]) -> None:
         "net_pnl",
         "exit_reason",
         "bars_held",
+        "initial_stop_loss",
+        "initial_risk",
         "r_multiple",
+        "risk_basis",
     ]
     available = [column for column in columns if column in trades.columns]
     display = trades[available].copy()
@@ -1268,6 +1271,8 @@ def _render_trades(payload: dict[str, Any]) -> None:
             "executed_entry": st.column_config.NumberColumn(format="%.2f"),
             "executed_exit": st.column_config.NumberColumn(format="%.2f"),
             "net_pnl": st.column_config.NumberColumn(format="%.2f"),
+            "initial_stop_loss": st.column_config.NumberColumn(format="%.2f"),
+            "initial_risk": st.column_config.NumberColumn(format="%.2f"),
             "r_multiple": st.column_config.NumberColumn(format="%.2f"),
         },
         alt="Canonical trade ledger",
@@ -2462,7 +2467,8 @@ Required file contract:
      stop-loss risk and requires a stop loss. Never combine two methods on the
      same side, and never use stop_loss_limit/stop_loss_exit_price or
      stop_profit_limit/stop_profit_exit_price with absolute/R stops. Fixed levels
-     must be on the correct side of the next entry or the order is rejected.
+     must be on the correct side of both the entry reference price and the
+     slipped fill, otherwise the entry component is rejected.
 6) Define score(ctx) and set both ctx.long_score and ctx.short_score.
 7) Return StrategySpec with name, display_name, hyperparams, indicators, execute,
    score, defaults, user_to_internal, warmup.

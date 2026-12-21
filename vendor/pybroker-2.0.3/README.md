@@ -1,3 +1,3 @@
-# Vendored PyBroker 2.0.3
+# Vendored PyBroker 2.0.3+edgebench.1
 
-Source copy of PyBroker 2.0.3 used for the experimental absolute-price SL/TP feature. See `PATCH_NOTES.md` for the changed files, how to run Edge Bench with this copy, and installation/maintenance options after approval.
+Pinned Edge Bench engine build used by the main project dependency. See `PATCH_NOTES.md` for the changed files, runtime identity, installation, and maintenance.

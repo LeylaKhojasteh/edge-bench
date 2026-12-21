@@ -32,6 +32,7 @@ from edgebench.engine import (
     run_backtest,
     run_optimize,
     run_walkforward,
+    validate_pybroker_runtime,
 )
 from edgebench.labels import format_param
 from edgebench.sizing import SizingConfig
@@ -279,6 +280,7 @@ def _run_payload(
         "data_sha256": (next(iter(panel.parts.values())).sha256 if len(symbols) == 1 else None),
         "cost_model": models[symbols[0]].to_dict() if len(symbols) == 1 else None,
         "cost_models": {symbol: model.to_dict() for symbol, model in models.items()},
+        "engine": validate_pybroker_runtime(),
         "notional": notional,
         "sizing": sizing,
         "settings": settings,

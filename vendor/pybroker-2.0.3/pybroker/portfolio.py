@@ -183,6 +183,10 @@ class Entry:
         stops: Stops set on the entry.
         mae: Maximum adverse excursion (MAE).
         mfe: Maximum favorable excursion (MFE).
+        initial_stop: Initial resolved stop-loss level captured when the entry
+            was filled. Never changes if the stop is later moved or removed.
+        uses_absolute_stops: Whether the entry uses fixed-price or R-based
+            stop fields.
     """
 
     id: int
@@ -196,6 +200,8 @@ class Entry:
     stops: list[Stop] = field(default_factory=list)
     mae: Decimal = field(default_factory=Decimal)
     mfe: Decimal = field(default_factory=Decimal)
+    initial_stop: Optional[Decimal] = None
+    uses_absolute_stops: bool = False
 
 
 @dataclass
@@ -317,6 +323,9 @@ class Trade(NamedTuple):
         stop: Type of stop that was triggered, if any.
         mae: Maximum adverse excursion (MAE).
         mfe: Maximum favorable excursion (MFE).
+        initial_stop: Initial resolved stop-loss level captured at entry fill.
+        uses_absolute_stops: Whether the entry used fixed-price or R-based
+            stops.
     """
 
     id: int
@@ -335,6 +344,8 @@ class Trade(NamedTuple):
     stop: Optional[Literal["bar", "loss", "profit", "trailing"]]
     mae: Decimal
     mfe: Decimal
+    initial_stop: Optional[Decimal] = None
+    uses_absolute_stops: bool = False
 
 
 class Order(NamedTuple):
@@ -596,6 +607,7 @@ class Portfolio:
         self._trade_id: int = 0
         self._stop_records: list[StopRecord] = []
         self._entry_bar_entries: list[Entry] = []
+        self._ordered_stops = False
         # Running sums of Position.entry_notional, kept in step with the four
         # sites that mutate it. They keep margin_loan and _live_market_value
         # O(1); both are hit on every fill via _clamp_shares, where an O(n)
@@ -748,6 +760,8 @@ class Portfolio:
         stop_type: Optional[StopType],
         mae: Decimal,
         mfe: Decimal,
+        initial_stop: Optional[Decimal] = None,
+        uses_absolute_stops: bool = False,
     ):
         self._trade_id += 1
         trade = Trade(
@@ -767,6 +781,8 @@ class Portfolio:
             stop=None if stop_type is None else stop_type.value,
             mae=mae,
             mfe=mfe,
+            initial_stop=initial_stop,
+            uses_absolute_stops=uses_absolute_stops,
         )
         self.trades.append(trade)
         if pnl > 0:
@@ -793,6 +809,14 @@ class Portfolio:
     @staticmethod
     def _entry_uses_absolute_stops(entry: Entry) -> bool:
         return any(Portfolio._is_absolute_stop(stop) for stop in entry.stops)
+
+    @property
+    def ordered_stops_enabled(self) -> bool:
+        """Whether this portfolio uses the event-ordered absolute-stop path."""
+        return self._ordered_stops
+
+    def enable_ordered_stops(self) -> None:
+        self._ordered_stops = True
 
     def _resolve_stop_value_f(
         self,
@@ -840,6 +864,9 @@ class Portfolio:
         has_absolute = any(
             self._is_absolute_stop(stop) for stop in sorted_stops
         )
+        if has_absolute:
+            self._ordered_stops = True
+        entry.uses_absolute_stops = has_absolute
         loss_value: Optional[float] = None
         if any(stop.r_multiple is not None for stop in sorted_stops):
             loss_stop = next(
@@ -862,6 +889,7 @@ class Portfolio:
             stop_value = self._resolve_stop_value_f(entry, stop, loss_value)
             if stop.stop_type == StopType.LOSS:
                 loss_value = stop_value
+                entry.initial_stop = to_decimal(stop_value)
             stop_data = _StopData(value=stop_value, stop=stop, entry=entry)
             self._stop_data[stop.id] = stop_data
             self._active_stops.setdefault(stop.symbol, []).append(stop_data)
@@ -871,6 +899,7 @@ class Portfolio:
     def _entry_stop_rejection(
         self,
         stops: Optional[Iterable[Stop]],
+        reference_price: Decimal,
         fill_price: Decimal,
         pos_type: Literal["long", "short"],
     ) -> Optional[str]:
@@ -892,36 +921,77 @@ class Portfolio:
                     self._get_stop_amount_f(loss_stop, float(fill_price))
                 )
                 loss_value = (
-                    fill_price + amount if pos_type == "short" else fill_price - amount
+                    fill_price + amount
+                    if pos_type == "short"
+                    else fill_price - amount
                 )
+            if loss_value is not None and (
+                not loss_value.is_finite() or loss_value <= 0
+            ):
+                return (
+                    f"stop loss level {loss_value} must be a finite price "
+                    "greater than 0."
+                )
+        references = (
+            ("entry reference price", reference_price),
+            ("executed entry price", fill_price),
+        )
         for stop in stop_list:
             if stop.stop_type == StopType.LOSS and stop.price is not None:
-                if pos_type == "long" and not stop.price < fill_price:
+                if not stop.price.is_finite() or stop.price <= 0:
                     return (
-                        f"stop_loss_price {stop.price} must be below the long "
-                        f"entry price {fill_price}."
+                        f"stop_loss_price {stop.price} must be a finite price "
+                        "greater than 0."
                     )
-                if pos_type == "short" and not stop.price > fill_price:
-                    return (
-                        f"stop_loss_price {stop.price} must be above the short "
-                        f"entry price {fill_price}."
-                    )
+                for label, reference in references:
+                    if pos_type == "long" and not stop.price < reference:
+                        return (
+                            f"stop_loss_price {stop.price} must be below the "
+                            f"long {label} {reference}."
+                        )
+                    if pos_type == "short" and not stop.price > reference:
+                        return (
+                            f"stop_loss_price {stop.price} must be above the "
+                            f"short {label} {reference}."
+                        )
             if stop.stop_type == StopType.PROFIT and stop.price is not None:
-                if pos_type == "long" and not stop.price > fill_price:
+                if not stop.price.is_finite() or stop.price <= 0:
                     return (
-                        f"stop_profit_price {stop.price} must be above the long "
-                        f"entry price {fill_price}."
+                        f"stop_profit_price {stop.price} must be a finite price "
+                        "greater than 0."
                     )
-                if pos_type == "short" and not stop.price < fill_price:
-                    return (
-                        f"stop_profit_price {stop.price} must be below the short "
-                        f"entry price {fill_price}."
-                    )
+                for label, reference in references:
+                    if pos_type == "long" and not stop.price > reference:
+                        return (
+                            f"stop_profit_price {stop.price} must be above the "
+                            f"long {label} {reference}."
+                        )
+                    if pos_type == "short" and not stop.price < reference:
+                        return (
+                            f"stop_profit_price {stop.price} must be below the "
+                            f"short {label} {reference}."
+                        )
             if stop.stop_type == StopType.PROFIT and stop.r_multiple is not None:
+                if not stop.r_multiple.is_finite() or stop.r_multiple <= 0:
+                    return (
+                        "stop_profit_r must be a finite risk/reward multiple "
+                        "greater than 0."
+                    )
                 if loss_value is None:
                     return "stop_profit_r requires a configured stop loss."
-                if abs(fill_price - loss_value) <= 0:
+                risk = abs(fill_price - loss_value)
+                if not risk.is_finite() or risk <= 0:
                     return "stop_profit_r requires a non-zero stop-loss distance."
+                target = (
+                    fill_price + stop.r_multiple * risk
+                    if pos_type == "long"
+                    else fill_price - stop.r_multiple * risk
+                )
+                if not target.is_finite() or target <= 0:
+                    return (
+                        f"stop_profit_r resolves to an invalid profit price "
+                        f"{target}."
+                    )
         return None
 
     def _remove_stop_data(self, entry: Entry):
@@ -1140,14 +1210,39 @@ class Portfolio:
             return None
         if shares == 0:
             return None
-        rejection = self._entry_stop_rejection(stops, fill_price, "long")
+        reference_price = market_price if market_price is not None else fill_price
+        short_pos = self.short_positions.get(symbol)
+        held_short = Decimal() if short_pos is None else short_pos.shares
+        allows_long = self._position_mode != PositionMode.SHORT_ONLY
+        rejection = None
+        if allows_long and shares > held_short:
+            rejection = self._entry_stop_rejection(
+                stops, reference_price, fill_price, "long"
+            )
         if rejection is not None:
             warnings.warn(
                 f"Rejected buy order for {symbol!r} on {date}: {rejection}",
                 UserWarning,
                 stacklevel=2,
             )
-            return None
+            exit_shares = min(shares, held_short)
+            if exit_shares <= 0:
+                return None
+            covered = self._cover(date, symbol, exit_shares, fill_price)
+            if not covered.filled_shares:
+                return None
+            return self._add_order(
+                date=date,
+                symbol=symbol,
+                type="buy",
+                created=created,
+                order_type=order_type,
+                intent=PositionIntent.BUY_TO_CLOSE,
+                shares=covered.filled_shares,
+                limit_price=limit_price,
+                market_price=market_price,
+                fill_price=fill_price,
+            )
         covered = self._cover(date, symbol, shares, fill_price)
         bought_shares = self._long(
             date,
@@ -1250,6 +1345,8 @@ class Portfolio:
             stop_type=stop_type,
             mae=mae,
             mfe=mfe,
+            initial_stop=entry.initial_stop,
+            uses_absolute_stops=entry.uses_absolute_stops,
         )
         self._invalidate_mv_cache()
 
@@ -1368,14 +1465,39 @@ class Portfolio:
             return None
         if shares == 0:
             return None
-        rejection = self._entry_stop_rejection(stops, fill_price, "short")
+        reference_price = market_price if market_price is not None else fill_price
+        long_pos = self.long_positions.get(symbol)
+        held_long = Decimal() if long_pos is None else long_pos.shares
+        allows_short = self._position_mode != PositionMode.LONG_ONLY
+        rejection = None
+        if allows_short and shares > held_long:
+            rejection = self._entry_stop_rejection(
+                stops, reference_price, fill_price, "short"
+            )
         if rejection is not None:
             warnings.warn(
                 f"Rejected sell order for {symbol!r} on {date}: {rejection}",
                 UserWarning,
                 stacklevel=2,
             )
-            return None
+            exit_shares = min(shares, held_long)
+            if exit_shares <= 0:
+                return None
+            sold = self._sell_existing(date, symbol, exit_shares, fill_price)
+            if not sold.filled_shares:
+                return None
+            return self._add_order(
+                date=date,
+                symbol=symbol,
+                type="sell",
+                created=created,
+                order_type=order_type,
+                intent=PositionIntent.SELL_TO_CLOSE,
+                shares=sold.filled_shares,
+                limit_price=limit_price,
+                market_price=market_price,
+                fill_price=fill_price,
+            )
         sold = self._sell_existing(date, symbol, shares, fill_price)
         short_shares = self._short(
             date,
@@ -1477,6 +1599,8 @@ class Portfolio:
             stop_type=stop_type,
             mae=mae,
             mfe=mfe,
+            initial_stop=entry.initial_stop,
+            uses_absolute_stops=entry.uses_absolute_stops,
         )
         self._invalidate_mv_cache()
 
@@ -2076,6 +2200,164 @@ class Portfolio:
             self._remove_stop_data(entry)
             self._update_position(pos)
 
+    def check_open_stops(
+        self,
+        date: np.datetime64,
+        price_scope: PriceScope,
+        col_scope: Optional[ColumnScope] = None,
+        sym_end_index: Optional[Mapping[str, int]] = None,
+        ind_scope: Optional[IndicatorScope] = None,
+        slippage_model: Optional["SlippageModel"] = None,
+    ):
+        """Checks opening gaps through protective stops before Open orders."""
+        self._entry_bar_entries.clear()
+        price_scope.reset_bar()
+        executed: deque[tuple[Position, Entry]] = deque()
+        triggered_entry_ids: set[int] = set()
+        priceable: dict[str, bool] = {}
+        for sym, sym_stops in list(self._active_stops.items()):
+            can_price = priceable.get(sym)
+            if can_price is None:
+                can_price = self._can_price_stops(price_scope, sym, date)
+                priceable[sym] = can_price
+            if not can_price:
+                continue
+            for stop_data in sym_stops:
+                stop = stop_data.stop
+                entry = stop_data.entry
+                if stop.stop_type == StopType.BAR:
+                    continue
+                if entry.id in triggered_entry_ids:
+                    continue
+                if stop.pos_type == "long":
+                    pos = self.long_positions.get(sym)
+                else:
+                    pos = self.short_positions.get(sym)
+                if pos is None:
+                    continue
+                triggered, fill_price = self._trigger_stop(
+                    date,
+                    price_scope,
+                    pos,
+                    entry,
+                    stop,
+                    col_scope,
+                    sym_end_index,
+                    ind_scope,
+                    slippage_model,
+                    open_only=True,
+                )
+                if triggered:
+                    if self._record_stops:
+                        self._capture_stop(date, entry, stop, fill_price)
+                    executed.append((pos, entry))
+                    triggered_entry_ids.add(entry.id)
+        for pos, entry in executed:
+            if pos.entries and pos.entries[0] is entry:
+                pos.entries.popleft()
+            else:
+                pos.entries.remove(entry)
+            self._remove_stop_data(entry)
+            self._update_position(pos)
+
+    def check_intrabar_stops(
+        self,
+        date: np.datetime64,
+        price_scope: PriceScope,
+        col_scope: Optional[ColumnScope] = None,
+        sym_end_index: Optional[Mapping[str, int]] = None,
+        ind_scope: Optional[IndicatorScope] = None,
+        slippage_model: Optional["SlippageModel"] = None,
+    ):
+        """Checks High/Low stops after Open orders, including new Open entries."""
+        price_scope.reset_bar()
+        entry_bar_entries = {id(entry) for entry in self._entry_bar_entries}
+        self._entry_bar_entries.clear()
+        executed: deque[tuple[Position, Entry]] = deque()
+        triggered_entry_ids: set[int] = set()
+        priceable: dict[str, bool] = {}
+        for sym, sym_stops in list(self._active_stops.items()):
+            can_price = priceable.get(sym)
+            if can_price is None:
+                can_price = self._can_price_stops(price_scope, sym, date)
+                priceable[sym] = can_price
+            if not can_price:
+                continue
+            for stop_data in sym_stops:
+                stop = stop_data.stop
+                entry = stop_data.entry
+                if stop.stop_type == StopType.BAR:
+                    continue
+                if entry.id in triggered_entry_ids:
+                    continue
+                if entry.date == date and id(entry) not in entry_bar_entries:
+                    continue
+                if stop.pos_type == "long":
+                    pos = self.long_positions.get(sym)
+                else:
+                    pos = self.short_positions.get(sym)
+                if pos is None:
+                    continue
+                triggered, fill_price = self._trigger_stop(
+                    date,
+                    price_scope,
+                    pos,
+                    entry,
+                    stop,
+                    col_scope,
+                    sym_end_index,
+                    ind_scope,
+                    slippage_model,
+                )
+                if self._record_stops:
+                    self._capture_stop(date, entry, stop, fill_price)
+                if triggered:
+                    executed.append((pos, entry))
+                    triggered_entry_ids.add(entry.id)
+        for pos in itertools.chain(
+            self.long_positions.values(), self.short_positions.values()
+        ):
+            can_price = priceable.get(pos.symbol)
+            if can_price is None:
+                can_price = self._can_price_stops(
+                    price_scope, pos.symbol, date
+                )
+                priceable[pos.symbol] = can_price
+            if not can_price:
+                continue
+            for entry in list(pos.entries):
+                if entry.date == date:
+                    continue
+                if entry.id in triggered_entry_ids:
+                    continue
+                for stop in entry.stops:
+                    if stop.stop_type != StopType.BAR:
+                        continue
+                    triggered, fill_price = self._trigger_stop(
+                        date,
+                        price_scope,
+                        pos,
+                        entry,
+                        stop,
+                        col_scope,
+                        sym_end_index,
+                        ind_scope,
+                        slippage_model,
+                    )
+                    if self._record_stops:
+                        self._capture_stop(date, entry, stop, fill_price)
+                    if triggered:
+                        executed.append((pos, entry))
+                        triggered_entry_ids.add(entry.id)
+                        break
+        for pos, entry in executed:
+            if pos.entries and pos.entries[0] is entry:
+                pos.entries.popleft()
+            else:
+                pos.entries.remove(entry)
+            self._remove_stop_data(entry)
+            self._update_position(pos)
+
     @staticmethod
     def _can_price_stops(
         price_scope: PriceScope, symbol: str, date: np.datetime64
@@ -2162,6 +2444,28 @@ class Portfolio:
             return fill_price
         return slipped_price
 
+    def _trigger_open_price_fill(
+        self, stop: Stop, price_scope: PriceScope
+    ) -> Optional[Decimal]:
+        if stop.stop_type == StopType.BAR:
+            return None
+        if stop.exit_price is not None and stop.exit_price != PriceType.OPEN:
+            return None
+        stop_value = self._stop_data[stop.id].value
+        open_price = price_scope.fetch_float(stop.symbol, PriceType.OPEN)
+        is_loss_side = stop.stop_type in (StopType.LOSS, StopType.TRAILING)
+        if stop.pos_type == "long":
+            if is_loss_side and open_price <= stop_value:
+                return to_decimal(open_price)
+            if stop.stop_type == StopType.PROFIT and open_price >= stop_value:
+                return to_decimal(open_price)
+            return None
+        if is_loss_side and open_price >= stop_value:
+            return to_decimal(open_price)
+        if stop.stop_type == StopType.PROFIT and open_price <= stop_value:
+            return to_decimal(open_price)
+        return None
+
     def _trigger_stop(
         self,
         date: np.datetime64,
@@ -2173,6 +2477,7 @@ class Portfolio:
         sym_end_index: Optional[Mapping[str, int]] = None,
         ind_scope: Optional[IndicatorScope] = None,
         slippage_model: Optional["SlippageModel"] = None,
+        open_only: bool = False,
     ) -> tuple[bool, Optional[Decimal]]:
         fill_price = None
         if stop.pos_type == "long" and stop.symbol not in self.long_positions:
@@ -2182,7 +2487,9 @@ class Portfolio:
             and stop.symbol not in self.short_positions
         ):
             return False, fill_price
-        if stop.stop_type == StopType.BAR:
+        if open_only:
+            fill_price = self._trigger_open_price_fill(stop, price_scope)
+        elif stop.stop_type == StopType.BAR:
             fill_price = self._trigger_bar_stop(stop, price_scope, entry)
         elif (
             stop.stop_type == StopType.LOSS

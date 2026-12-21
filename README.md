@@ -102,16 +102,22 @@ Use **one loss method** (`stop_loss`, `stop_loss_pct`, `stop_loss_price`) and **
 Fixed-price and R rules:
 
 - Fixed levels never move with the entry price. R is resolved at fill time from the actual entry fill price and the actual stop-loss distance.
+- For strategies using these fields, the event order within each bar is deterministic: opening gaps through existing protective levels, scheduled Open exits, scheduled Open entries, then intrabar High/Low stops (including entries opened at Open), then capture. Non-open orders run after intrabar stops so their unknown position inside the bar is not treated optimistically.
 - Exits are checked against OHLC data. A normal touch exits at the configured level; a gap through the level exits at the bar's `Open`. If both levels are touched in one bar, the opening gap is checked first, then stop loss wins the ambiguous intrabar order.
 - When the entry fills at the bar's `Open` (the Edge Bench default for both market and limit orders), fixed stops are active on the entry bar too. For non-open fills (`Close`/`Middle`/custom), fixed stops start on the next bar because the intrabar order is unknown.
-- If the entry fill price is already on the wrong side of a fixed SL/TP level, the order is rejected before any trade is booked and a warning states the reason. A limit order is supported when PyBroker fills it at the bar's `Open`.
-- Spread, slippage, and commission continue through the existing PyBroker paths and are applied once. Output schemas are unchanged.
-- Fixed/R stops cannot be combined with `stop_loss_limit`, `stop_loss_exit_price`, `stop_profit_limit`, or `stop_profit_exit_price`. Trailing stops remain independent.
+- Entry levels are validated against both the raw reference price (for example `Open`) and the actual slipped fill price. If either price is already on the wrong side of a fixed SL/TP level, the new-entry component is rejected before any entry trade, fee, or position is booked; a warning states the reason. For an order that also closes an existing opposite position, the valid exit component still executes.
+- Spread, slippage, and commission continue through the existing PyBroker paths and are applied once. Core output schemas are unchanged; the trade ledger adds `initial_stop_loss` and `risk_basis` metadata.
+- Fixed/R stops cannot be combined with `stop_loss_limit`, `stop_loss_exit_price`, `stop_profit_limit`, or `stop_profit_exit_price`. Trailing and time stops remain available in supported combinations.
+- Legacy strategies that use only percentage, distance, trailing, or time stops keep the original PyBroker execution path and ATR-based risk/R calculations.
 
-The implementation currently lives in the experimental vendored build at `vendor/pybroker-2.0.3` and does not change `requirements.txt`. Run Edge Bench with it explicitly:
+Trade-ledger risk: for entries using the new fields with a valid initial stop loss, `initial_risk = abs(executed_entry - initial_stop_loss) × quantity × multiplier`, `r_multiple = net_pnl / initial_risk`, and `risk_basis = "initial_stop"`. The initial stop is captured from the engine at entry fill, so later stop changes/removals or disabled stop capture do not change it. Partial exits use their closed quantity. When no valid initial stop exists, `risk_basis = "unavailable"` and risk/R are NaN. Legacy trades keep `risk_basis = "atr"`.
+
+The pinned engine build is `lib-pybroker==2.0.3+edgebench.1` from `vendor/pybroker-2.0.3`. `requirements.txt` installs that local build directly, so normal CLI/UI use needs no `PYTHONPATH`. The engine validates its exact version, patch ID, and stop policy on startup and refuses incompatible builds with a clear error. Every `run.json` records `engine.version`, `engine.installed_version`, `engine.patch`, and `engine.stop_execution_policy`.
 
 ```powershell
-$env:PYTHONPATH = "$PWD\vendor\pybroker-2.0.3;$PWD"
+python -m pip install -r requirements.txt
+# optional editable install of Edge Bench itself (engine already pinned above):
+python -m pip install --no-deps -e .
 python -m edgebench backtest --help
 ```
 
@@ -193,7 +199,7 @@ Settings are editable from the UI (**Simple** and **Advanced**) or directly in J
 | `config/strategies.json` | Parameter ranges for built-in strategies |
 | `config/instruments.json` | Display names, currencies, contract sizes, lots, and leverage |
 
-Saves are atomic and create a timestamped backup under `config/backups/`. Existing runs keep their own settings snapshot. Defaults follow Alpari contract sizes for EURUSD/GBPUSD and XAUUSD; change them for your venue. Margin-call and stop-out levels are configurable. Legacy percentage/distance stops keep their existing PyBroker behavior; fixed-price and R-based stops use bar OHLC and the documented gap/entry-bar rules without tick data.
+Saves are atomic and create a timestamped backup under `config/backups/`. Existing runs keep their own settings snapshot. Defaults follow Alpari contract sizes for EURUSD/GBPUSD and XAUUSD; change them for your venue. Margin-call and stop-out levels are configurable. Legacy percentage/distance stops keep their existing PyBroker behavior; fixed-price and R-based stops use the documented event order, bar OHLC, gap, and entry-bar rules without tick data.
 
 ## Quality
 
