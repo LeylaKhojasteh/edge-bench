@@ -30,13 +30,14 @@ FA: dict[str, str] = {
     "Import strategy (.py)": "ایمپورت استراتژی (.py)",
     "Import strategy": "ایمپورت استراتژی",
     "Download template": "دانلود قالب",
-    "Only import trusted Python files. Uploaded code runs locally.": "فقط فایل‌های پایتون مورد اعتماد را ایمپورت کن. کد آپلودی به‌صورت محلی اجرا می‌شود.",
     "Plugin errors": "خطاهای پلاگین",
     "Source": "منبع",
     "Built-in": "داخلی",
     "Plugin": "پلاگین",
     "Imported": "ایمپورت شد",
     "Import failed:": "ایمپورت نشد:",
+    "Strategy file must be UTF-8 encoded.": "فایل استراتژی باید با کدگذاری UTF-8 باشد.",
+    "Strategy file is larger than 200 KB.": "حجم فایل استراتژی از ۲۰۰ کیلوبایت بیشتر است.",
     "Language": "زبان",
     "Navigation": "ناوبری",
     "Workspace": "میز کار",
@@ -297,6 +298,13 @@ FA: dict[str, str] = {
 }
 
 EN: dict[str, str] = {value: key for key, value in FA.items()}
+EN.update(
+    {
+        "default": "Both (default)",
+        "long_only": "Long only",
+        "short_only": "Short only",
+    }
+)
 
 MARKUP_KEYS = (
     "PyBroker research · chronological test folds · cost-aware verdicts",

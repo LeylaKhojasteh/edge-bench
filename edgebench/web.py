@@ -1660,7 +1660,10 @@ def _apply_base_run(context: ResearchContext) -> dict[str, Any] | None:
     st.session_state["new_size_amount"] = float(sizing.get("amount", 0.01))
 
     execution = settings.get("execution", {})
-    st.session_state["new_position_mode"] = str(execution.get("position_mode", "default"))
+    position_mode = str(execution.get("position_mode", "default"))
+    st.session_state["new_position_mode"] = position_mode
+    st.session_state["new_position_mode_fa"] = position_mode
+    st.session_state["new_position_mode_en"] = position_mode
     max_long = execution.get("max_long_positions")
     max_short = execution.get("max_short_positions")
     st.session_state["new_cap_long"] = max_long is not None
@@ -1863,7 +1866,7 @@ def _render_new_run() -> None:
                     str(execution.get("position_mode", "default"))
                 ),
                 format_func=translate_text,
-                key="new_position_mode",
+                key=f"new_position_mode_{current_lang()}",
             )
 
         with st.expander("Execution limits", expanded=False):
@@ -2386,7 +2389,51 @@ def _render_strategy_runs(target: str, label: str) -> None:
             st.rerun()
 
 
+def _render_strategy_import() -> None:
+    feedback = st.session_state.pop("strategy_import_feedback", None)
+    if feedback:
+        status, message = feedback
+        if status == "success":
+            st.session_state["strategy_upload_version"] = (
+                st.session_state.get("strategy_upload_version", 0) + 1
+            )
+            st.success(message)
+        else:
+            st.error(message)
+
+    uploaded = st.file_uploader(
+        translate_text("Import strategy (.py)"),
+        type=["py"],
+        key=f"strategy_upload_{st.session_state.get('strategy_upload_version', 0)}",
+    )
+    if uploaded is None:
+        return
+    try:
+        source = uploaded.getvalue().decode("utf-8")
+    except UnicodeDecodeError:
+        st.error(translate_text("Strategy file must be UTF-8 encoded."))
+        return
+    if len(source) > 200_000:
+        st.error(translate_text("Strategy file is larger than 200 KB."))
+        return
+    if st.button("Import strategy", key="import_strategy", width="stretch"):
+        try:
+            metadata = import_plugin_source(source, root=PROJECT_ROOT)
+        except Exception as exc:  # noqa: BLE001 - show the plugin error
+            st.session_state["strategy_import_feedback"] = (
+                "error",
+                f"{translate_text('Import failed:')} {type(exc).__name__}: {exc}",
+            )
+        else:
+            st.session_state["strategy_import_feedback"] = (
+                "success",
+                f"{translate_text('Imported')} {metadata['name']}",
+            )
+        st.rerun()
+
+
 def _render_strategy_library() -> None:
+    _render_strategy_import()
     context = ResearchContext.load(PROJECT_ROOT)
     st.markdown('<div class="section-title">Strategy library</div>', unsafe_allow_html=True)
     rows = []
@@ -2496,26 +2543,6 @@ Implement the trading idea I describe next. Keep the code deterministic and self
         mime="text/x-python",
         width="stretch",
     )
-    st.caption("Only import trusted Python files. Uploaded code runs locally.")
-    uploaded = st.file_uploader(
-        translate_text("Import strategy (.py)"),
-        type=["py"],
-    )
-    if uploaded is not None:
-        try:
-            source = uploaded.getvalue().decode("utf-8")
-        except UnicodeDecodeError:
-            st.error("Strategy file must be UTF-8 encoded.")
-        else:
-            if len(source) > 200_000:
-                st.error("Strategy file is larger than 200 KB.")
-            elif st.button("Import strategy", key="import_strategy", width="stretch"):
-                try:
-                    metadata = import_plugin_source(source, root=PROJECT_ROOT)
-                    st.success(f"{translate_text('Imported')} {metadata['name']}")
-                    st.rerun()
-                except Exception as exc:  # noqa: BLE001 - show the plugin error
-                    st.error(f"{translate_text('Import failed:')} {type(exc).__name__}: {exc}")
     if PLUGIN_ERRORS:
         with st.expander("Plugin errors", expanded=False):
             for error in PLUGIN_ERRORS:
@@ -2819,7 +2846,13 @@ def main() -> None:
         st.markdown('<div class="brand-sub">PyBroker research desk</div>', unsafe_allow_html=True)
         language_button = "English" if current_lang() == "fa" else "فارسی"
         if st.button(language_button, key="lang_toggle"):
-            st.session_state["lang"] = "en" if current_lang() == "fa" else "fa"
+            new_lang = "en" if current_lang() == "fa" else "fa"
+            position_mode_key = f"new_position_mode_{current_lang()}"
+            if position_mode_key in st.session_state:
+                position_mode = st.session_state[position_mode_key]
+                st.session_state["new_position_mode"] = position_mode
+                st.session_state[f"new_position_mode_{new_lang}"] = position_mode
+            st.session_state["lang"] = new_lang
             st.rerun()
         with st.container(key="nav_menu"):
             for index, item in enumerate(NAV):
