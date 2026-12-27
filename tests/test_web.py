@@ -112,3 +112,53 @@ def test_language_toggle_keeps_page():
     app.button(key="lang_toggle").click().run(timeout=30)
     assert not app.exception
     assert app.session_state["nav_page"] == "🏠 Dashboard"
+
+
+def test_batch_mode_offers_multiselect():
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧪 New run"
+    app.run(timeout=30)
+    app.segmented_control(key="new_mode").set_value("Batch Backtest").run(timeout=30)
+    assert not app.exception
+    assert app.multiselect(key="new_batch_symbols").options
+
+
+def test_batch_mode_requires_two_symbols(monkeypatch):
+    calls = []
+
+    def fake_batch(**kwargs):
+        calls.append(kwargs)
+        return "b-test", {"batch_id": "b-test", "items": []}
+
+    monkeypatch.setattr("edgebench.batch.run_batch_backtest_job", fake_batch)
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧪 New run"
+    app.run(timeout=30)
+    app.segmented_control(key="new_mode").set_value("Batch Backtest").run(timeout=30)
+    app.multiselect(key="new_batch_symbols").set_value(["BTCUSDT"]).run(timeout=30)
+    assert not app.exception
+    assert not calls
+    assert any("حداقل دو نماد" in item.value for item in app.error)
+
+
+def test_batch_submit_calls_batch_job_with_shared_timeframe(monkeypatch):
+    calls = {}
+
+    def fake_batch(**kwargs):
+        calls.update(kwargs)
+        return "b-test", {"batch_id": "b-test", "items": []}
+
+    monkeypatch.setattr("edgebench.batch.run_batch_backtest_job", fake_batch)
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧪 New run"
+    app.run(timeout=30)
+    app.segmented_control(key="new_mode").set_value("Batch Backtest").run(timeout=30)
+    app.multiselect(key="new_batch_symbols").set_value(["BTCUSDT", "XAUUSD"]).run(timeout=30)
+    submit = next(
+        button for button in app.button if button.key.startswith("FormSubmitter:new_run_form")
+    )
+    submit.click().run(timeout=30)
+    assert not app.exception
+    assert calls["symbols"] == ["BTCUSDT", "XAUUSD"]
+    assert calls["timeframe"] == "1h"
+    assert calls["strategy"]

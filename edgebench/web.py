@@ -14,6 +14,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from edgebench.batch import run_batch_backtest_job
 from edgebench.config import PROJECT_ROOT, reports_dir, runs_dir
 from edgebench.data import (
     available_symbols,
@@ -1718,30 +1719,70 @@ def _render_new_run() -> None:
     if base_payload is not None:
         st.caption(f"Copied from {_run_label(base_payload)} · {base_payload['run_id']}")
     st.markdown('<div class="section-title">Configure a run</div>', unsafe_allow_html=True)
-    top = st.columns([1.6, 1.0, 1.2])
-    with top[0]:
-        default_symbol = "BTCUSDT" if "BTCUSDT" in symbols else symbols[0]
-        current_symbol = st.session_state.get("new_symbol", default_symbol)
-        if current_symbol not in symbols:
-            current_symbol = default_symbol
-        selected_symbol = st.selectbox(
-            "Symbol",
-            symbols,
-            index=symbols.index(current_symbol),
-            key="new_symbol",
-            help="One symbol per run. Use separate runs for different instruments.",
+    mode = (
+        st.segmented_control(
+            "Mode",
+            ["Backtest", "Optimize", "Walkforward", "Batch Backtest"],
+            default="Backtest",
+            format_func=translate_text,
+            key="new_mode",
+            width="stretch",
         )
-    selected_symbols = [selected_symbol]
-    common_timeframes = available_timeframes(selected_symbol)
-    if not common_timeframes:
-        st.error("The selected symbol has no timeframe data.")
-        return
+        or "Backtest"
+    )
+    top = st.columns([1.6, 1.0, 1.2])
+    if mode == "Batch Backtest":
+        with top[0]:
+            if "new_batch_symbols" not in st.session_state:
+                preferred = [symbol for symbol in ("BTCUSDT", "XAUUSD") if symbol in symbols]
+                st.session_state["new_batch_symbols"] = (
+                    preferred if len(preferred) >= 2 else symbols[:2]
+                )
+            selected_symbols = st.multiselect(
+                "Symbols",
+                symbols,
+                key="new_batch_symbols",
+                help="Each symbol gets its own independent Backtest run.",
+            )
+        if len(selected_symbols) < 2:
+            st.error(translate_text("Select at least two symbols."))
+            return
+        common_timeframes = [
+            timeframe
+            for timeframe in available_timeframes(selected_symbols[0])
+            if all(timeframe in available_timeframes(symbol) for symbol in selected_symbols[1:])
+        ]
+        if not common_timeframes:
+            st.error(translate_text("No common timeframe for the selected symbols."))
+            return
+    else:
+        with top[0]:
+            default_symbol = "BTCUSDT" if "BTCUSDT" in symbols else symbols[0]
+            current_symbol = st.session_state.get("new_symbol", default_symbol)
+            if current_symbol not in symbols:
+                current_symbol = default_symbol
+            selected_symbol = st.selectbox(
+                "Symbol",
+                symbols,
+                index=symbols.index(current_symbol),
+                key="new_symbol",
+                help="One symbol per run. Use separate runs for different instruments.",
+            )
+        selected_symbols = [selected_symbol]
+        common_timeframes = available_timeframes(selected_symbol)
+        if not common_timeframes:
+            st.error("The selected symbol has no timeframe data.")
+            return
     default_timeframe = "1h" if "1h" in common_timeframes else common_timeframes[0]
+    if (
+        "new_timeframe" not in st.session_state
+        or st.session_state["new_timeframe"] not in common_timeframes
+    ):
+        st.session_state["new_timeframe"] = default_timeframe
     with top[1]:
         timeframe = st.selectbox(
             "Timeframe",
             common_timeframes,
-            index=common_timeframes.index(default_timeframe),
             key="new_timeframe",
         )
     strategies = list(context.strategies)
@@ -1749,15 +1790,6 @@ def _render_new_run() -> None:
         strategy = st.selectbox(
             "Strategy", strategies, key="new_strategy", format_func=translate_text
         )
-
-    mode = st.segmented_control(
-        "Mode",
-        ["Backtest", "Optimize", "Walkforward"],
-        default="Backtest",
-        format_func=translate_text,
-        key="new_mode",
-        width="stretch",
-    )
     minimum, maximum = _cached_bounds(tuple(selected_symbols), timeframe)
     default_start = max(minimum, maximum - dt.timedelta(days=730))
     bounds_key = (tuple(selected_symbols), timeframe, minimum, maximum)
@@ -2143,12 +2175,14 @@ def _render_new_run() -> None:
         }
     )
 
+    run_scope = " + ".join(selected_symbols)
     try:
         with st.status(
-            f"Running {mode.lower()} on {selected_symbol} {timeframe}",
+            f"Running {mode.lower()} on {run_scope} {timeframe}",
             expanded=True,
         ) as status:
             progress = st.progress(0.0, text="Preparing run...")
+            completed_label: str | None = None
             if mode == "Backtest":
                 progress.progress(0.15, text="Running backtest...")
                 run_id, payload = run_backtest_job(
@@ -2160,6 +2194,26 @@ def _render_new_run() -> None:
                     end=str(end_date),
                     context=context,
                 )
+            elif mode == "Batch Backtest":
+                progress.progress(0.05, text="Starting batch backtest...")
+
+                def update_batch(done: int, total: int, symbol: str) -> None:
+                    progress.progress(
+                        min(0.05 + 0.85 * done / max(total, 1), 0.9),
+                        text=f"Batch symbol {done}/{total}: {symbol}",
+                    )
+
+                batch_id, _batch = run_batch_backtest_job(
+                    symbols=selected_symbols,
+                    timeframe=timeframe,
+                    strategy=strategy,
+                    params=params,
+                    start=str(start_date),
+                    end=str(end_date),
+                    context=context,
+                    on_progress=update_batch,
+                )
+                completed_label = f"Batch complete: {batch_id}"
             elif mode == "Optimize":
                 trial_total = int(trials or context.settings["optimize"]["trials"])
 
@@ -2205,11 +2259,15 @@ def _render_new_run() -> None:
                 )
             progress.progress(1.0, text="Run complete")
             status.update(
-                label=f"Run complete: {payload.get('label', run_id)}",
+                label=completed_label or f"Run complete: {payload.get('label', run_id)}",
                 state="complete",
                 expanded=False,
             )
-        st.session_state["selected_run"] = run_id
+        if mode == "Batch Backtest":
+            st.session_state["selected_batch"] = batch_id
+            st.session_state["runs_view"] = "multi"
+        else:
+            st.session_state["selected_run"] = run_id
         st.session_state["nav_target"] = NAV[2]
         st.session_state["skip_preload_once"] = True
         st.rerun()
