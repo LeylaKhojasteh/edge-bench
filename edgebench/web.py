@@ -2416,7 +2416,7 @@ def _render_strategy_import() -> None:
     if len(source) > 200_000:
         st.error(translate_text("Strategy file is larger than 200 KB."))
         return
-    if st.button("Import strategy", key="import_strategy", width="stretch"):
+    if st.button(translate_text("Import strategy"), key="import_strategy", width="stretch"):
         try:
             metadata = import_plugin_source(source, root=PROJECT_ROOT)
         except Exception as exc:  # noqa: BLE001 - show the plugin error

@@ -76,6 +76,7 @@ def test_strategy_import_success_message_survives_rerun(monkeypatch):
         timeout=30
     )
 
+    assert app.button(key="import_strategy").label == "ایمپورت استراتژی"
     app.button(key="import_strategy").click().run(timeout=30)
 
     assert not app.exception
@@ -90,9 +91,7 @@ def test_strategy_import_failure_shows_reason(monkeypatch):
     app = AppTest.from_file(APP).run(timeout=30)
     app.session_state["nav_page"] = "🧩 Strategies"
     app.run(timeout=30)
-    app.file_uploader[0].upload("broken.py", b"invalid source", "text/x-python").run(
-        timeout=30
-    )
+    app.file_uploader[0].upload("broken.py", b"invalid source", "text/x-python").run(timeout=30)
 
     app.button(key="import_strategy").click().run(timeout=30)
 
