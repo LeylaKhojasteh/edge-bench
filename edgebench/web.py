@@ -1636,6 +1636,15 @@ def _open_run_state(run_id: str) -> None:
     st.session_state["skip_preload_once"] = True
 
 
+def _remove_batch_symbol(symbol: str) -> None:
+    current = list(st.session_state.get("new_batch_symbols", []))
+    st.session_state["new_batch_symbols"] = [item for item in current if item != symbol]
+
+
+def _clear_batch_symbols() -> None:
+    st.session_state["new_batch_symbols"] = []
+
+
 def _clone_to_new_run(run_id: str, mode: str) -> None:
     st.session_state["base_run_id"] = run_id
     st.session_state["base_run_mode"] = mode
@@ -1815,6 +1824,22 @@ def _render_new_run() -> None:
             "Strategy", strategies, key="new_strategy", format_func=translate_text
         )
     if mode == "Batch Backtest":
+        st.caption(translate_text("Selected symbols"))
+        chip_cols = st.columns(min(len(selected_symbols), 5))
+        for index, symbol in enumerate(selected_symbols):
+            with chip_cols[index % len(chip_cols)]:
+                st.button(
+                    f"✕ {symbol}",
+                    key=f"remove_batch_symbol_{symbol}",
+                    on_click=_remove_batch_symbol,
+                    args=(symbol,),
+                    width="stretch",
+                )
+        st.button(
+            translate_text("Clear symbols"),
+            key="clear_batch_symbols",
+            on_click=_clear_batch_symbols,
+        )
         try:
             minimum, maximum, failed_bounds = _safe_bounds(tuple(selected_symbols), timeframe)
         except Exception as exc:  # noqa: BLE001 - show the actual data failure
@@ -2361,13 +2386,21 @@ def _render_multi_symbol_runs() -> None:
         f"{batch.get('timeframe', '')} · {_stamp(batch.get('start'))} → "
         f"{_stamp(batch.get('end'))}"
     )
-    st.caption(
-        f"Symbols: {len(batch.get('symbols') or [])} · "
-        f"Successful: {summary.get('successful', 0)} · Failed: {summary.get('failed', 0)} · "
-        f"Profitable: {summary.get('profitable', 0)} · "
-        f"Unprofitable: {summary.get('unprofitable', 0)} · "
-        f"Median PF: {summary.get('median_profit_factor')}"
-    )
+    summary_cards = [
+        ("Symbols", len(batch.get("symbols") or [])),
+        ("Successful", summary.get("successful", 0)),
+        ("Failed", summary.get("failed", 0)),
+        ("Profitable", summary.get("profitable", 0)),
+        ("Unprofitable", summary.get("unprofitable", 0)),
+        (
+            "Median PF",
+            _formatter(summary.get("median_profit_factor"), 2),
+        ),
+    ]
+    card_cols = st.columns(len(summary_cards))
+    for column, (label, value) in zip(card_cols, summary_cards, strict=False):
+        with column:
+            st.metric(translate_text(label), value)
     items = batch.get("items") or []
     records = []
     for item in items:
@@ -2385,7 +2418,6 @@ def _render_multi_symbol_runs() -> None:
                 "Max DD %": metrics.get("max_drawdown_pct"),
                 "Sharpe": metrics.get("sharpe"),
                 "Costs": metrics.get("costs"),
-                "Error": item.get("error") or "",
             }
         )
     if records:
