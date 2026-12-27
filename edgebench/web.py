@@ -1573,8 +1573,7 @@ def _render_dashboard() -> None:
                         key=f"dashboard_open_{row['run_id']}",
                         width="stretch",
                     ):
-                        st.session_state["selected_run"] = row["run_id"]
-                        st.session_state["nav_target"] = NAV[2]
+                        _open_run_state(row["run_id"])
                         st.rerun()
     else:
         st.caption(
@@ -1610,6 +1609,31 @@ def _bounds(symbols: tuple[str, ...], timeframe: str) -> tuple[dt.date, dt.date]
 @st.cache_data(show_spinner=False)
 def _cached_bounds(symbols: tuple[str, ...], timeframe: str) -> tuple[dt.date, dt.date]:
     return _bounds(symbols, timeframe)
+
+
+def _safe_bounds(symbols: tuple[str, ...], timeframe: str) -> tuple[dt.date, dt.date, list[str]]:
+    minimums: list[dt.date] = []
+    maximums: list[dt.date] = []
+    failed: list[str] = []
+    for symbol in symbols:
+        try:
+            minimum, maximum = _cached_bounds((symbol,), timeframe)
+        except Exception:  # noqa: BLE001 - one broken symbol must not block the batch
+            failed.append(symbol)
+            continue
+        minimums.append(minimum)
+        maximums.append(maximum)
+    if not minimums:
+        raise ValueError("No usable symbol data for the selected timeframe")
+    return min(minimums), max(maximums), failed
+
+
+def _open_run_state(run_id: str) -> None:
+    st.session_state["selected_run"] = run_id
+    st.session_state["run_selector"] = run_id
+    st.session_state["runs_view"] = "single"
+    st.session_state["nav_target"] = NAV[2]
+    st.session_state["skip_preload_once"] = True
 
 
 def _clone_to_new_run(run_id: str, mode: str) -> None:
@@ -1790,7 +1814,16 @@ def _render_new_run() -> None:
         strategy = st.selectbox(
             "Strategy", strategies, key="new_strategy", format_func=translate_text
         )
-    minimum, maximum = _cached_bounds(tuple(selected_symbols), timeframe)
+    if mode == "Batch Backtest":
+        try:
+            minimum, maximum, failed_bounds = _safe_bounds(tuple(selected_symbols), timeframe)
+        except Exception as exc:  # noqa: BLE001 - show the actual data failure
+            st.error(str(exc))
+            return
+        if failed_bounds:
+            st.warning(f"Data bounds unavailable for: {', '.join(failed_bounds)}")
+    else:
+        minimum, maximum = _cached_bounds(tuple(selected_symbols), timeframe)
     default_start = max(minimum, maximum - dt.timedelta(days=730))
     bounds_key = (tuple(selected_symbols), timeframe, minimum, maximum)
     if (
@@ -2268,6 +2301,8 @@ def _render_new_run() -> None:
             st.session_state["runs_view"] = "multi"
         else:
             st.session_state["selected_run"] = run_id
+            st.session_state["run_selector"] = run_id
+            st.session_state["runs_view"] = "single"
         st.session_state["nav_target"] = NAV[2]
         st.session_state["skip_preload_once"] = True
         st.rerun()
@@ -2327,6 +2362,7 @@ def _render_multi_symbol_runs() -> None:
         f"{_stamp(batch.get('end'))}"
     )
     st.caption(
+        f"Symbols: {len(batch.get('symbols') or [])} · "
         f"Successful: {summary.get('successful', 0)} · Failed: {summary.get('failed', 0)} · "
         f"Profitable: {summary.get('profitable', 0)} · "
         f"Unprofitable: {summary.get('unprofitable', 0)} · "
@@ -2369,15 +2405,12 @@ def _render_multi_symbol_runs() -> None:
         cols = st.columns(min(len(open_items), 3))
         for index, item in enumerate(open_items):
             with cols[index % len(cols)]:
-                if st.button(
+                st.button(
                     f"{item.get('symbol', '')} · {item.get('run_id', '')}",
                     key=f"open_batch_run_{item.get('run_id', '')}",
-                ):
-                    st.session_state["selected_run"] = item.get("run_id")
-                    st.session_state["runs_view"] = "single"
-                    st.session_state["nav_target"] = NAV[2]
-                    st.session_state["skip_preload_once"] = True
-                    st.rerun()
+                    on_click=_open_run_state,
+                    args=(item.get("run_id"),),
+                )
     report_path = reports_dir(PROJECT_ROOT) / f"{selected_batch_id}.html"
     if report_path.exists():
         st.download_button(
@@ -2549,8 +2582,7 @@ def _render_strategy_runs(target: str, label: str) -> None:
             key=f"strategy_open_button_{target}",
             width="stretch",
         ):
-            st.session_state["selected_run"] = open_id
-            st.session_state["nav_target"] = NAV[2]
+            _open_run_state(open_id)
             st.rerun()
 
 

@@ -236,3 +236,19 @@ def test_multi_symbol_view_renders_batch_comparison(monkeypatch):
     assert any(
         "زمان‌بندی" in item.value or "timeframe not available" in item.value for item in app.error
     )
+
+
+def test_multi_symbol_open_run_switches_to_single_view(monkeypatch):
+    batch = _fake_batch()
+    monkeypatch.setattr("edgebench.batch.list_batches", lambda root=None: [batch])
+    monkeypatch.setattr(
+        "edgebench.batch.load_batch",
+        lambda batch_id, root=None: batch if batch_id == "b-test" else None,
+    )
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧾 Runs"
+    app.session_state["runs_view"] = "multi"
+    app.run(timeout=30)
+    app.button(key="open_batch_run_r-test").click().run(timeout=30)
+    assert not app.exception
+    assert app.session_state["runs_view"] == "single"

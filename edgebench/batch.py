@@ -181,6 +181,7 @@ def run_batch_backtest_job(
         raise ValueError("Batch backtest start must be before end")
 
     context = context or ResearchContext.load(root)
+    output_root = context.root
     batch_id = _new_batch_id()
     created_at = _now()
     items: list[dict[str, Any]] = []
@@ -237,16 +238,17 @@ def run_batch_backtest_job(
         "end": _json_safe(end),
         "symbols": list(values),
         "settings": _json_safe(context.settings),
+        "sizing": _json_safe(context.settings.get("sizing", {})),
         "items": items,
         "summary": _batch_summary(items),
     }
-    directory = _batches_dir(root)
+    directory = _batches_dir(output_root)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{batch_id}.json").write_text(
         json.dumps(batch, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    report_destination = reports_dir(root) / f"{batch_id}.html"
+    report_destination = reports_dir(output_root) / f"{batch_id}.html"
     write_batch_report(batch, report_destination)
     return batch_id, batch
 
