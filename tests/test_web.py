@@ -162,3 +162,77 @@ def test_batch_submit_calls_batch_job_with_shared_timeframe(monkeypatch):
     assert calls["symbols"] == ["BTCUSDT", "XAUUSD"]
     assert calls["timeframe"] == "1h"
     assert calls["strategy"]
+
+
+def _fake_batch():
+    return {
+        "batch_id": "b-test",
+        "created_at": "2026-12-27T00:00:00+00:00",
+        "mode": "batch_backtest",
+        "strategy": "fixture_trend",
+        "timeframe": "1h",
+        "params": {"fast": 9, "slow": 20},
+        "start": "2024-01-01",
+        "end": "2024-04-01",
+        "symbols": ["BTCUSDT", "NOSUCH"],
+        "summary": {
+            "successful": 1,
+            "failed": 1,
+            "profitable": 1,
+            "unprofitable": 0,
+            "median_profit_factor": 1.5,
+        },
+        "items": [
+            {
+                "symbol": "BTCUSDT",
+                "run_id": "r-test",
+                "ok": True,
+                "error": None,
+                "metrics": {
+                    "trades": 12,
+                    "net_pnl": 42.0,
+                    "profit_factor": 1.5,
+                    "win_rate": 0.5,
+                    "expectancy": 3.5,
+                    "max_drawdown_pct": 4.0,
+                    "sharpe": 1.2,
+                    "costs": 2.0,
+                },
+            },
+            {
+                "symbol": "NOSUCH",
+                "run_id": None,
+                "ok": False,
+                "error": "ValueError: timeframe not available",
+                "metrics": {},
+            },
+        ],
+    }
+
+
+def test_runs_page_offers_multi_symbol_view():
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧾 Runs"
+    app.run(timeout=30)
+    assert not app.exception
+    view = app.segmented_control(key="runs_view")
+    assert view.value == "single"
+    assert any("چندنمادی" in str(option) for option in view.options)
+
+
+def test_multi_symbol_view_renders_batch_comparison(monkeypatch):
+    batch = _fake_batch()
+    monkeypatch.setattr("edgebench.batch.list_batches", lambda root=None: [batch])
+    monkeypatch.setattr(
+        "edgebench.batch.load_batch",
+        lambda batch_id, root=None: batch if batch_id == "b-test" else None,
+    )
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧾 Runs"
+    app.session_state["runs_view"] = "multi"
+    app.run(timeout=30)
+    assert not app.exception
+    assert any("NOSUCH" in str(frame.value.to_dict("records")) for frame in app.dataframe)
+    assert any(
+        "زمان‌بندی" in item.value or "timeframe not available" in item.value for item in app.error
+    )

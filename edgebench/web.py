@@ -14,7 +14,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from edgebench.batch import run_batch_backtest_job
+from edgebench.batch import list_batches, load_batch, run_batch_backtest_job
 from edgebench.config import PROJECT_ROOT, reports_dir, runs_dir
 from edgebench.data import (
     available_symbols,
@@ -2276,18 +2276,125 @@ def _render_new_run() -> None:
 
 
 def _render_runs() -> None:
+    st.markdown(
+        '<div class="section-title">{}</div>'.format(translate_text("Runs")),
+        unsafe_allow_html=True,
+    )
+    if "runs_view" not in st.session_state:
+        st.session_state["runs_view"] = "single"
+    view = st.segmented_control(
+        translate_text("Runs view"),
+        ["single", "multi"],
+        format_func=lambda value: translate_text(
+            "Single runs" if value == "single" else "Multi symbol runs"
+        ),
+        key="runs_view",
+    ) or st.session_state.get("runs_view", "single")
+    if view == "multi":
+        _render_multi_symbol_runs()
+    else:
+        _render_single_runs()
+
+
+def _render_multi_symbol_runs() -> None:
+    batches = list_batches(PROJECT_ROOT)
+    if not batches:
+        st.info(translate_text("No multi symbol batches yet."))
+        return
+    batch_ids = [str(item.get("batch_id", "")) for item in batches]
+    if st.session_state.get("selected_batch") not in batch_ids:
+        st.session_state["selected_batch"] = batch_ids[0]
+    labels = {
+        str(item.get("batch_id", "")): (
+            f"{item.get('strategy', '')} · {item.get('timeframe', '')} · {item.get('batch_id', '')}"
+        )
+        for item in batches
+    }
+    selected_batch_id = st.selectbox(
+        translate_text("Open batch"),
+        batch_ids,
+        key="selected_batch",
+        format_func=lambda value: labels.get(value, value),
+    )
+    batch = load_batch(selected_batch_id, PROJECT_ROOT) or next(
+        (item for item in batches if str(item.get("batch_id")) == selected_batch_id),
+        {},
+    )
+    summary = batch.get("summary") or {}
+    st.caption(
+        f"{_created(batch.get('created_at'))} · {batch.get('strategy', '')} · "
+        f"{batch.get('timeframe', '')} · {_stamp(batch.get('start'))} → "
+        f"{_stamp(batch.get('end'))}"
+    )
+    st.caption(
+        f"Successful: {summary.get('successful', 0)} · Failed: {summary.get('failed', 0)} · "
+        f"Profitable: {summary.get('profitable', 0)} · "
+        f"Unprofitable: {summary.get('unprofitable', 0)} · "
+        f"Median PF: {summary.get('median_profit_factor')}"
+    )
+    items = batch.get("items") or []
+    records = []
+    for item in items:
+        metrics = item.get("metrics") or {}
+        records.append(
+            {
+                "Symbol": item.get("symbol", ""),
+                "Run": item.get("run_id") or "—",
+                "Status": "ok" if item.get("ok") else "failed",
+                "Trades": metrics.get("trades"),
+                "Net": metrics.get("net_pnl"),
+                "PF": metrics.get("profit_factor"),
+                "Win rate": metrics.get("win_rate"),
+                "Expectancy": metrics.get("expectancy"),
+                "Max DD %": metrics.get("max_drawdown_pct"),
+                "Sharpe": metrics.get("sharpe"),
+                "Costs": metrics.get("costs"),
+                "Error": item.get("error") or "",
+            }
+        )
+    if records:
+        st.dataframe(
+            pd.DataFrame(records),
+            hide_index=True,
+            width="stretch",
+            column_config={"Net": st.column_config.NumberColumn(format="%.2f")},
+            alt="Multi symbol comparison",
+        )
+    for item in items:
+        if not item.get("ok") and item.get("error"):
+            st.error(f"{item.get('symbol', '')}: {item.get('error')}")
+    open_items = [item for item in items if item.get("ok") and item.get("run_id")]
+    if open_items:
+        st.markdown(f"**{translate_text('Open run')}**")
+        cols = st.columns(min(len(open_items), 3))
+        for index, item in enumerate(open_items):
+            with cols[index % len(cols)]:
+                if st.button(
+                    f"{item.get('symbol', '')} · {item.get('run_id', '')}",
+                    key=f"open_batch_run_{item.get('run_id', '')}",
+                ):
+                    st.session_state["selected_run"] = item.get("run_id")
+                    st.session_state["runs_view"] = "single"
+                    st.session_state["nav_target"] = NAV[2]
+                    st.session_state["skip_preload_once"] = True
+                    st.rerun()
+    report_path = reports_dir(PROJECT_ROOT) / f"{selected_batch_id}.html"
+    if report_path.exists():
+        st.download_button(
+            translate_text("Batch report"),
+            report_path.read_bytes(),
+            file_name=report_path.name,
+            mime="text/html",
+            key=f"batch_report_{selected_batch_id}",
+        )
+
+
+def _render_single_runs() -> None:
     runs = _load_index()
     if not runs:
-        st.markdown(
-            '<div class="section-title">{}</div>'.format(translate_text("Runs")),
-            unsafe_allow_html=True,
-        )
         st.info("No runs yet. Start with New run.")
         return
 
-    st.markdown(
-        '<div class="section-title">{}</div>'.format(translate_text("Runs")), unsafe_allow_html=True
-    )
     run_ids = [str(row["run_id"]) for row in runs]
     labels = {str(row["run_id"]): _row_label(row) for row in runs}
     payloads = {str(row["run_id"]): _load_run(str(row["run_id"])) or {} for row in runs}
