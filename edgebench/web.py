@@ -312,6 +312,18 @@ div[data-testid="stMetricValue"] { color: #E6EAF2; font-weight: 900; }
     animation: fadeIn 0.5s ease-out 0.15s both;
 }
 
+.st-key-batch_symbol_picker [data-baseweb="select"] > div,
+.st-key-batch_symbol_picker [data-baseweb="select"] > div > div {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: thin;
+    min-width: 0;
+}
+.st-key-batch_symbol_picker [data-baseweb="tag"] {
+    flex: 0 0 auto;
+}
+
 div[data-testid="stDataFrame"] {
     border-radius: 14px;
     overflow: hidden;
@@ -1636,15 +1648,6 @@ def _open_run_state(run_id: str) -> None:
     st.session_state["skip_preload_once"] = True
 
 
-def _remove_batch_symbol(symbol: str) -> None:
-    current = list(st.session_state.get("new_batch_symbols", []))
-    st.session_state["new_batch_symbols"] = [item for item in current if item != symbol]
-
-
-def _clear_batch_symbols() -> None:
-    st.session_state["new_batch_symbols"] = []
-
-
 def _clone_to_new_run(run_id: str, mode: str) -> None:
     st.session_state["base_run_id"] = run_id
     st.session_state["base_run_mode"] = mode
@@ -1771,12 +1774,13 @@ def _render_new_run() -> None:
                 st.session_state["new_batch_symbols"] = (
                     preferred if len(preferred) >= 2 else symbols[:2]
                 )
-            selected_symbols = st.multiselect(
-                "Symbols",
-                symbols,
-                key="new_batch_symbols",
-                help="Each symbol gets its own independent Backtest run.",
-            )
+            with st.container(key="batch_symbol_picker"):
+                selected_symbols = st.multiselect(
+                    "Symbols",
+                    symbols,
+                    key="new_batch_symbols",
+                    help="Each symbol gets its own independent Backtest run.",
+                )
         if len(selected_symbols) < 2:
             st.error(translate_text("Select at least two symbols."))
             return
@@ -1824,22 +1828,6 @@ def _render_new_run() -> None:
             "Strategy", strategies, key="new_strategy", format_func=translate_text
         )
     if mode == "Batch Backtest":
-        st.caption(translate_text("Selected symbols"))
-        chip_cols = st.columns(min(len(selected_symbols), 5))
-        for index, symbol in enumerate(selected_symbols):
-            with chip_cols[index % len(chip_cols)]:
-                st.button(
-                    f"✕ {symbol}",
-                    key=f"remove_batch_symbol_{symbol}",
-                    on_click=_remove_batch_symbol,
-                    args=(symbol,),
-                    width="stretch",
-                )
-        st.button(
-            translate_text("Clear symbols"),
-            key="clear_batch_symbols",
-            on_click=_clear_batch_symbols,
-        )
         try:
             minimum, maximum, failed_bounds = _safe_bounds(tuple(selected_symbols), timeframe)
         except Exception as exc:  # noqa: BLE001 - show the actual data failure

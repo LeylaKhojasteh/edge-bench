@@ -129,8 +129,6 @@ FA: dict[str, str] = {
     "Configure a run": "تنظیم یک اجرا",
     "Symbol": "نماد",
     "Status": "وضعیت",
-    "Selected symbols": "نمادهای انتخاب‌شده",
-    "Clear symbols": "پاک کردن نمادها",
     "Successful": "موفق",
     "Failed": "ناموفق",
     "Profitable": "سودده",

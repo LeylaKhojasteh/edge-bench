@@ -256,14 +256,3 @@ def test_multi_symbol_open_run_switches_to_single_view(monkeypatch):
     app.button(key="open_batch_run_r-test").click().run(timeout=30)
     assert not app.exception
     assert app.session_state["runs_view"] == "single"
-
-
-def test_batch_mode_selected_symbol_can_be_removed():
-    app = AppTest.from_file(APP).run(timeout=30)
-    app.session_state["nav_page"] = "🧪 New run"
-    app.run(timeout=30)
-    app.segmented_control(key="new_mode").set_value("Batch Backtest").run(timeout=30)
-    assert "BTCUSDT" in app.session_state["new_batch_symbols"]
-    app.button(key="remove_batch_symbol_BTCUSDT").click().run(timeout=30)
-    assert not app.exception
-    assert "BTCUSDT" not in app.session_state["new_batch_symbols"]
