@@ -50,8 +50,15 @@ BARS_PER_YEAR_CRYPTO = {
 }
 
 
+def _is_crypto_symbol(name: str) -> bool:
+    upper = name.upper()
+    if upper.endswith("_PERP"):
+        upper = upper[: -len("_PERP")]
+    return upper.endswith(("USDT", "USDC", "BUSD"))
+
+
 def bars_per_year(timeframe: str | None, symbols: list[str] | tuple[str, ...] | None = None) -> int:
-    names = [str(symbol).upper() for symbol in (symbols or [])]
-    is_crypto = bool(names) and all(name.endswith(("USDT", "USDC", "BUSD")) for name in names)
+    names = [str(symbol) for symbol in (symbols or [])]
+    is_crypto = bool(names) and all(_is_crypto_symbol(name) for name in names)
     table = BARS_PER_YEAR_CRYPTO if is_crypto else BARS_PER_YEAR
     return int(table.get(timeframe or "1d", 252))

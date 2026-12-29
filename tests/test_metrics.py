@@ -19,6 +19,7 @@ def test_crypto_and_fx_use_different_bar_calendars():
 
     settings = load_settings()
     assert make_config(settings, {}, "1h", ["BTCUSDT"]).bars_per_year == 8760
+    assert make_config(settings, {}, "1h", ["BTCUSDT_PERP"]).bars_per_year == 8760
     assert make_config(settings, {}, "1h", ["XAUUSD"]).bars_per_year == 6048
 
 

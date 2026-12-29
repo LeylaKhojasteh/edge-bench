@@ -5,7 +5,8 @@
     "commission_bps is charged on each executed notional (entry and exit).",
     "carry_bps_per_day is signed: positive is a cost, negative is a credit.",
     "A null material input makes the evidence incomplete.",
-    "Values are optimistic-but-realistic retail assumptions; replace them with the actual broker/exchange schedule before judging a setup."
+    "Values are optimistic-but-realistic retail assumptions; replace them with the actual broker/exchange schedule before judging a setup.",
+    "Symbols ending in _PERP mirror the spot crypto cost assumptions; exchange funding is stored and validated separately and is not included in carry yet."
   ],
   "BTCUSDT": {
     "currency": "USDT",
@@ -138,6 +139,110 @@
     }
   },
   "LTCUSDT": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "BTCUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 0.2,
+    "slippage_bps": 0.2,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "ETHUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 0.5,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "BNBUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "ADAUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "SOLUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "XRPUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "DOGEUSDT_PERP": {
+    "currency": "USDT",
+    "spread_bps": 1.0,
+    "slippage_bps": 0.5,
+    "commission_bps": 3.0,
+    "carry_bps_per_day": 0.0,
+    "material": {
+      "spread": true,
+      "slippage": true,
+      "commission": true,
+      "carry": false
+    }
+  },
+  "LTCUSDT_PERP": {
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,

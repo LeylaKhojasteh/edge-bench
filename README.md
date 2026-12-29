@@ -154,7 +154,9 @@ data/bars/<SYMBOL>_<slug>.parquet
 
 Required columns are `timestamp`, `open`, `high`, `low`, and `close`; `volume` is optional. Timestamps are UTC. Use `1min` for 1-minute files and `1mon` for monthly files; other slugs match the timeframe label.
 
-Full bar data is not committed because it is large. `data/bars` and `data/source` are ignored. A small raw sample is intentionally kept under `data/sample/` for reference; it is not loaded at runtime. Test fixtures under `tests/fixtures/` are used only by the suite and CI.
+Perpetual futures symbols use the `_PERP` suffix, for example `BTCUSDT_PERP`, so spot and futures bars and cost entries never share a symbol. Binance USD-M funding rates are stored separately as `data/funding/<SYMBOL>_PERP_funding.parquet` (with `funding_time`, `funding_interval_hours`, and `funding_rate`) and are not yet charged by the backtest engine.
+
+Full bar data is not committed because it is large. `data/bars`, `data/funding`, and `data/source` are ignored. A small raw sample is intentionally kept under `data/sample/` for reference; it is not loaded at runtime. Test fixtures under `tests/fixtures/` are used only by the suite and CI.
 
 The **Data** page shows a green check or red cross for every dataset, plus its date coverage, row count, file size, and failure reasons.
 

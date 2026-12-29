@@ -9,6 +9,7 @@ reports/
 config/backups/
 data/source/
 data/bars/
+data/funding/
 !data/sample/
 .env
 .streamlit/secrets.toml

@@ -108,5 +108,85 @@
     "min_lot": 0.01,
     "lot_step": 0.01,
     "leverage": 1.0
+  },
+  "BTCUSDT_PERP": {
+    "display_name": "BTC / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "ETHUSDT_PERP": {
+    "display_name": "Ether / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "BNBUSDT_PERP": {
+    "display_name": "BNB / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "ADAUSDT_PERP": {
+    "display_name": "Cardano / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "SOLUSDT_PERP": {
+    "display_name": "Solana / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "XRPUSDT_PERP": {
+    "display_name": "XRP / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "DOGEUSDT_PERP": {
+    "display_name": "Dogecoin / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
+  },
+  "LTCUSDT_PERP": {
+    "display_name": "Litecoin / USDT Perpetual",
+    "currency": "USDT",
+    "quantity_step": 0.01,
+    "quantity_precision": 2,
+    "contract_size": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "leverage": 1.0
   }
 }
