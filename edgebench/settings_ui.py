@@ -474,6 +474,13 @@ def render_settings(context: ResearchContext) -> None:
                         step=0.1,
                         key="settings_stress_carry",
                     )
+                    funding_mult = st.number_input(
+                        "ضریب استرس هزینهٔ تأمین مالی",
+                        min_value=0.0,
+                        value=_number(stress.get("funding_multiplier", 1.0), 1.0),
+                        step=0.1,
+                        key="settings_stress_funding",
+                    )
 
                 st.markdown("**معیارهای سود و ریسک**")
                 return_cols = st.columns(3)
@@ -678,6 +685,7 @@ def render_settings(context: ResearchContext) -> None:
                 "slippage_multiplier": float(slippage_mult),
                 "commission_multiplier": float(commission_mult),
                 "carry_multiplier": float(carry_mult),
+                "funding_multiplier": float(funding_mult),
             },
         }
     )

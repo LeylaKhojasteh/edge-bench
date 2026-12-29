@@ -10,6 +10,7 @@ import pandas as pd
 from pybroker import TestResult
 
 from edgebench.costs import CostModel
+from edgebench.funding import FundingRates, prepare_funding_series
 
 TRADE_COLUMNS = [
     "run_id",
@@ -33,6 +34,7 @@ TRADE_COLUMNS = [
     "slippage_cost",
     "commission",
     "carry",
+    "funding",
     "net_pnl",
     "broker_pnl",
     "currency",
@@ -120,6 +122,7 @@ def build_trades(
     symbols: Sequence[str],
     costs: Mapping[str, CostModel],
     multipliers: Mapping[str, float] | None = None,
+    funding: Mapping[str, FundingRates] | None = None,
 ) -> pd.DataFrame:
     """Build one row per closed PyBroker trade with explicit cost arithmetic."""
     if result.trades.empty:
@@ -127,6 +130,11 @@ def build_trades(
 
     symbol_list = tuple(dict.fromkeys(str(symbol) for symbol in symbols))
     multiplier_map = dict(multipliers or {})
+    funding_series = {
+        symbol: prepare_funding_series(rates, bars, symbol=symbol)
+        for symbol, rates in (funding or {}).items()
+        if symbol in symbol_list
+    }
     open_by_key = _bar_lookup(bars, "open")
     atr_by_key: dict[tuple[str, pd.Timestamp], float] = {}
     for symbol in symbol_list:
@@ -205,7 +213,17 @@ def build_trades(
         commission = cost.commission_fraction * (entry_notional + exit_notional)
         holding_days = max((exit_date - entry_date).total_seconds() / 86_400.0, 0.0)
         carry = cost.carry_fraction_per_day * entry_notional * holding_days
-        net_pnl = gross_pnl - spread_cost - slippage_cost - commission - carry
+        funding_cost = 0.0
+        series = funding_series.get(symbol)
+        if series is not None:
+            funding_cost = series.cost(
+                entry_time=entry_date,
+                exit_time=exit_date,
+                side=side,
+                quantity=shares,
+                multiplier=multiplier,
+            )
+        net_pnl = gross_pnl - spread_cost - slippage_cost - commission - carry - funding_cost
 
         uses_absolute = bool(getattr(trade, "uses_absolute_stops", False))
         raw_initial_stop = getattr(trade, "initial_stop", None)
@@ -277,6 +295,7 @@ def build_trades(
                 "slippage_cost": slippage_cost,
                 "commission": commission,
                 "carry": carry,
+                "funding": funding_cost,
                 "net_pnl": net_pnl,
                 "broker_pnl": float(trade.pnl),
                 "currency": cost.currency,
@@ -295,6 +314,12 @@ def build_trades(
     return pd.DataFrame(rows, columns=TRADE_COLUMNS)
 
 
+def _cost_column(trades: pd.DataFrame, name: str) -> pd.Series:
+    if name in trades.columns:
+        return trades[name].astype(float)
+    return pd.Series(0.0, index=trades.index, dtype="float64")
+
+
 def net_after_stress(
     trades: pd.DataFrame,
     *,
@@ -302,20 +327,29 @@ def net_after_stress(
     slippage_multiplier: float = 2.0,
     commission_multiplier: float = 1.0,
     carry_multiplier: float = 1.0,
+    funding_multiplier: float = 1.0,
 ) -> pd.Series:
     if trades.empty:
         return pd.Series(dtype="float64")
     return (
         trades["gross_pnl"].astype(float)
-        - trades["spread_cost"].astype(float) * spread_multiplier
-        - trades["slippage_cost"].astype(float) * slippage_multiplier
-        - trades["commission"].astype(float) * commission_multiplier
-        - trades["carry"].astype(float) * carry_multiplier
+        - _cost_column(trades, "spread_cost") * spread_multiplier
+        - _cost_column(trades, "slippage_cost") * slippage_multiplier
+        - _cost_column(trades, "commission") * commission_multiplier
+        - _cost_column(trades, "carry") * carry_multiplier
+        - _cost_column(trades, "funding") * funding_multiplier
     )
 
 
 def concat_trades(parts: Sequence[pd.DataFrame]) -> pd.DataFrame:
-    usable = [part for part in parts if not part.empty]
+    usable = []
+    for part in parts:
+        if part.empty:
+            continue
+        if "funding" not in part.columns:
+            part = part.copy()
+            part["funding"] = 0.0
+        usable.append(part)
     if not usable:
         return empty_trades()
     return pd.concat(usable, ignore_index=True)[TRADE_COLUMNS]
@@ -328,6 +362,7 @@ def summary_metrics(trades: pd.DataFrame, initial_cash: float) -> dict[str, Any]
             "net_pnl": 0.0,
             "gross_pnl": 0.0,
             "costs": 0.0,
+            "funding": 0.0,
             "expectancy": None,
             "win_rate": None,
             "profit_factor": None,
@@ -347,18 +382,21 @@ def summary_metrics(trades: pd.DataFrame, initial_cash: float) -> dict[str, Any]
     drawdown_pct = float(((-drawdown) / peaks).max() * 100.0) if len(equity) else 0.0
     days = pd.to_datetime(trades["fill_time"]).dt.date
     positive_total = float(wins.sum())
+    funding_total = float(_cost_column(trades, "funding").sum())
     return {
         "trades": int(len(trades)),
         "net_pnl": float(net.sum()),
         "gross_pnl": float(trades["gross_pnl"].astype(float).sum()),
         "costs": float(
             (
-                trades["spread_cost"].astype(float)
-                + trades["slippage_cost"].astype(float)
-                + trades["commission"].astype(float)
-                + trades["carry"].astype(float)
+                _cost_column(trades, "spread_cost")
+                + _cost_column(trades, "slippage_cost")
+                + _cost_column(trades, "commission")
+                + _cost_column(trades, "carry")
+                + _cost_column(trades, "funding")
             ).sum()
         ),
+        "funding": funding_total,
         "expectancy": float(net.mean()),
         "win_rate": float(len(wins) / len(trades)),
         "profit_factor": float(positive_total / abs(float(losses.sum())))

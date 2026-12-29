@@ -65,7 +65,8 @@
       "spread_multiplier": 2.0,
       "slippage_multiplier": 2.0,
       "commission_multiplier": 1.0,
-      "carry_multiplier": 1.0
+      "carry_multiplier": 1.0,
+      "funding_multiplier": 1.0
     }
   },
   "optimize": {

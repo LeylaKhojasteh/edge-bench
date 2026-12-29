@@ -73,6 +73,7 @@ FA: dict[str, str] = {
     "Slippage": "اسلیپیج",
     "Commission": "کمیسیون",
     "Carry": "هزینهٔ نگهداری",
+    "Funding": "هزینهٔ تأمین مالی",
     "Ledger reconciliation: max difference": "مغایرت دفتر: حداکثر اختلاف",
     "Test folds": "تعداد فولدهای تست",
     "Fold": "فولد",
@@ -280,6 +281,7 @@ FA: dict[str, str] = {
     "Stress slippage x": "ضریب استرس اسلیپیج",
     "Stress commission x": "ضریب استرس کمیسیون",
     "Stress carry x": "ضریب استرس هزینهٔ نگهداری",
+    "Stress funding x": "ضریب استرس هزینهٔ تأمین مالی",
     "Optimize & walkforward": "بهینه‌سازی و واک‌فوروارد",
     "Min train trades": "حداقل معاملهٔ آموزش",
     "Seed": "Seed",
@@ -512,6 +514,10 @@ HELP: dict[str, tuple[str, str]] = {
     "Stress carry x": (
         "ضریب هزینهٔ نگهداری در سناریوی بدتر.",
         "Carry multiplier in the stress scenario.",
+    ),
+    "Stress funding x": (
+        "ضریب هزینهٔ تأمین مالی در سناریوی بدتر.",
+        "Funding multiplier in the stress scenario.",
     ),
     "Min train trades": (
         "حداقل معاملهٔ آموزش برای معتبر بودن Trial.",

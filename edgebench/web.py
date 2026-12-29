@@ -1056,11 +1056,13 @@ def _render_costs(payload: dict[str, Any]) -> None:
         "Slippage": float(trades.get("slippage_cost", pd.Series(dtype=float)).sum()),
         "Commission": float(trades.get("commission", pd.Series(dtype=float)).sum()),
         "Carry": float(trades.get("carry", pd.Series(dtype=float)).sum()),
+        "Funding": float(trades.get("funding", pd.Series(dtype=float)).sum()),
     }
     cols = st.columns(2)
     with cols[0]:
         st.metric("Spread", _formatter(totals["Spread"]))
         st.metric("Commission", _formatter(totals["Commission"]))
+        st.metric("Funding", _formatter(totals["Funding"]))
     with cols[1]:
         st.metric("Slippage", _formatter(totals["Slippage"]))
         st.metric("Carry", _formatter(totals["Carry"]))
@@ -2871,9 +2873,9 @@ def _inject_label_help() -> None:
             else "Equity curve and drawdown over the run."
         ),
         "Cost decomposition": (
-            "تفکیک هزینه‌ها به اسپرد، اسلیپیج، کمیسیون و هزینهٔ نگهداری"
+            "تفکیک هزینه‌ها به اسپرد، اسلیپیج، کمیسیون، هزینهٔ نگهداری و هزینهٔ تأمین مالی"
             if current_lang() == "fa"
-            else "Costs split into spread, slippage, commission, and carry."
+            else "Costs split into spread, slippage, commission, carry, and funding."
         ),
         "Test folds": (
             "فولدهای زمانی آزمون که verdict روی آن‌ها سنجیده می‌شود"

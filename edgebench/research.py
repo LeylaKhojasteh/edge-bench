@@ -34,6 +34,7 @@ from edgebench.engine import (
     run_walkforward,
     validate_pybroker_runtime,
 )
+from edgebench.funding import FundingRates, load_funding_for_symbols
 from edgebench.labels import format_param
 from edgebench.leakage import require_causal_strategy
 from edgebench.sizing import SizingConfig
@@ -416,6 +417,7 @@ def run_backtest_job(
         end=end,
         notional=notional,
     )
+    funding = load_funding_for_symbols(symbol_list, context.root)
     causality = require_causal_strategy(spec, panel.frame, params=params)
     result = run_backtest(
         panel.pybroker_frame(),
@@ -439,6 +441,7 @@ def run_backtest_job(
             symbol: float(context.instruments.get(symbol, {}).get("multiplier", 1.0))
             for symbol in symbol_list
         },
+        funding=funding,
     )
     run_id = _new_run_id()
     if not trades.empty:
@@ -529,6 +532,7 @@ def _train_and_test_trades(
     symbols: tuple[str, ...],
     timeframe: str,
     run_id: str,
+    funding: Mapping[str, FundingRates] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any], Any]:
     """Run one continuous OOS test backtest and keep folds only for attribution."""
     frame = panel.frame
@@ -558,6 +562,7 @@ def _train_and_test_trades(
         symbols=symbols,
         costs=models,
         multipliers=multipliers,
+        funding=funding,
     )
     train_summary = summary_metrics(train_trades, initial_cash)
 
@@ -587,6 +592,7 @@ def _train_and_test_trades(
         symbols=symbols,
         costs=models,
         multipliers=multipliers,
+        funding=funding,
     )
     test_trades = _tag_folds(test_trades, split)
     all_trades = concat_trades([train_trades, test_trades])
@@ -637,6 +643,7 @@ def run_optimize_job(
         test_folds if test_folds is not None else context.settings["validation"]["test_folds"]
     )
     optimization_windows = int(opt_windows or context.settings["optimize"].get("windows", 1))
+    funding = load_funding_for_symbols(symbol_list, context.root)
     causality = require_causal_strategy(spec, panel.frame, params=params)
     outcome: OptimizationOutcome = run_optimize(
         panel.pybroker_frame(),
@@ -670,6 +677,7 @@ def run_optimize_job(
         symbols=symbol_list,
         timeframe=timeframe,
         run_id=run_id,
+        funding=funding,
     )
     if not all_trades.empty:
         all_trades["run_id"] = run_id
@@ -778,6 +786,7 @@ def run_walkforward_job(
         end=end,
         notional=notional,
     )
+    funding = load_funding_for_symbols(symbol_list, context.root)
     causality = require_causal_strategy(spec, panel.frame, params=params)
     window_count = int(windows or context.settings["walkforward"]["windows"])
     window_train = float(
@@ -807,6 +816,7 @@ def run_walkforward_job(
             symbol: float(context.instruments.get(symbol, {}).get("multiplier", 1.0))
             for symbol in symbol_list
         },
+        funding=funding,
     )
     run_id = _new_run_id()
     if not trades.empty:

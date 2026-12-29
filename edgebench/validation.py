@@ -160,6 +160,7 @@ def _fold_stats(
         slippage_multiplier=float(stress.get("slippage_multiplier", 2.0)),
         commission_multiplier=float(stress.get("commission_multiplier", 1.0)),
         carry_multiplier=float(stress.get("carry_multiplier", 1.0)),
+        funding_multiplier=float(stress.get("funding_multiplier", 1.0)),
     )
     stressed = summary_metrics(stressed_trades, initial_cash)
     return {
@@ -553,6 +554,7 @@ def validate_trades(
         slippage_multiplier=float(stress.get("slippage_multiplier", 2.0)),
         commission_multiplier=float(stress.get("commission_multiplier", 1.0)),
         carry_multiplier=float(stress.get("carry_multiplier", 1.0)),
+        funding_multiplier=float(stress.get("funding_multiplier", 1.0)),
     )
     stressed_pooled = summary_metrics(stressed_trades, initial_cash)
     annualization_symbols = list(symbols) if symbols else [model.symbol]
@@ -637,6 +639,7 @@ def validate_trades(
         "stressed_pooled_test": stressed_pooled,
         "cost_stress": {
             "multipliers": dict(stress),
+            "funding_multiplier": float(stress.get("funding_multiplier", 1.0)),
             "base": model.to_dict(),
             "stressed": model.stressed(
                 spread_multiplier=float(stress.get("spread_multiplier", 2.0)),

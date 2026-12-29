@@ -102,6 +102,7 @@ def write_report(run_json: Path, output: Path) -> Path:
         ("Net P&L", summary.get("net_pnl")),
         ("Gross P&L", summary.get("gross_pnl")),
         ("Costs", summary.get("costs")),
+        ("Funding", summary.get("funding")),
         ("Expectancy", summary.get("expectancy")),
         ("Win rate", f"{_fmt((summary.get('win_rate') or 0) * 100, 1)}%"),
         ("Profit factor", summary.get("profit_factor")),
