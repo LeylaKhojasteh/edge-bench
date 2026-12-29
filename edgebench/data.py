@@ -36,6 +36,65 @@ class DataError(RuntimeError):
     """Raised when a local bar dataset cannot be used."""
 
 
+def bar_quality_issues(
+    frame: pd.DataFrame,
+    *,
+    time_column: str | None = None,
+    now: pd.Timestamp | None = None,
+) -> list[str]:
+    """Return every schema, timestamp, and OHLC problem found in a bar frame."""
+    required = {"open", "high", "low", "close"}
+    missing = sorted(required.difference(frame.columns))
+    if time_column is None:
+        if "timestamp" in frame.columns:
+            time_column = "timestamp"
+        elif "date" in frame.columns:
+            time_column = "date"
+        else:
+            missing.append("timestamp")
+    elif time_column not in frame.columns:
+        missing.append(time_column)
+    if missing:
+        return [f"missing: {', '.join(missing)}"]
+
+    issues: list[str] = []
+    timestamps = pd.to_datetime(frame[time_column], utc=True, errors="coerce")
+    invalid = int(timestamps.isna().sum())
+    if invalid:
+        issues.append(f"{invalid} invalid timestamps")
+    valid_timestamps = timestamps.dropna()
+    if len(valid_timestamps) > 1 and not valid_timestamps.is_monotonic_increasing:
+        issues.append("timestamps not sorted")
+    duplicates = int(valid_timestamps.duplicated().sum())
+    if duplicates:
+        issues.append(f"{duplicates} duplicate timestamps")
+    current = now if now is not None else pd.Timestamp.now(tz="UTC")
+    if current.tzinfo is None:
+        current = current.tz_localize("UTC")
+    else:
+        current = current.tz_convert("UTC")
+    future = int((valid_timestamps > current + pd.Timedelta(days=1)).sum())
+    if future:
+        issues.append(f"{future} future timestamps")
+
+    ohlc = frame[["open", "high", "low", "close"]].apply(pd.to_numeric, errors="coerce")
+    if ohlc.isna().any().any():
+        issues.append("NaN prices")
+    if (ohlc <= 0).any().any():
+        issues.append("non-positive prices")
+    if (ohlc["high"] < ohlc["low"]).any():
+        issues.append("high below low")
+    if (ohlc["high"] < ohlc[["open", "close"]].max(axis=1)).any():
+        issues.append("high below open/close")
+    if (ohlc["low"] > ohlc[["open", "close"]].min(axis=1)).any():
+        issues.append("low above open/close")
+    if "volume" in frame.columns:
+        volume = pd.to_numeric(frame["volume"], errors="coerce")
+        if (volume < 0).any():
+            issues.append("negative volume")
+    return issues
+
+
 class ParquetDataSource(DataSource):
     """PyBroker DataSource backed by the local Parquet bar store."""
 
@@ -157,6 +216,9 @@ def load_bars(
     )
     if frame.empty:
         raise DataError(f"No bars for {symbol} {timeframe} in the requested range")
+    issues = bar_quality_issues(frame, time_column="date")
+    if issues:
+        raise DataError(f"{path.name}: {'; '.join(issues)}")
     if "volume" not in frame.columns:
         frame["volume"] = 0.0
     missing = required.difference(
@@ -170,14 +232,6 @@ def load_bars(
 
     if frame.empty:
         raise DataError(f"No bars for {symbol} {timeframe} in the requested range")
-    if frame["date"].duplicated().any():
-        raise DataError(f"Duplicate timestamps in {path.name}")
-    if not frame["date"].is_monotonic_increasing:
-        raise DataError(f"Timestamps are not chronological in {path.name}")
-    if (frame[["open", "high", "low", "close"]] <= 0).any().any():
-        raise DataError(f"Non-positive prices in {path.name}")
-    if (frame["high"] < frame["low"]).any():
-        raise DataError(f"High is below low in {path.name}")
 
     frame = frame[["symbol", "date", "open", "high", "low", "close", "volume"]].reset_index(
         drop=True

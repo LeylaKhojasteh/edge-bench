@@ -19,6 +19,7 @@ from edgebench.config import PROJECT_ROOT, reports_dir, runs_dir
 from edgebench.data import (
     available_symbols,
     available_timeframes,
+    bar_quality_issues,
     list_datasets,
     load_panel,
 )
@@ -1430,7 +1431,7 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
     _render_metrics(payload)
     if payload.get("mode") == "optimize":
         st.caption(
-            "??? ??????? ????? ??????? ????? ???? ?? ????? ?? ?????? ????????? ?????? ????? ????? ?? ????? ???? ???? ???."
+            "این کارت‌ها فولدهای تست خارج از نمونه با بهترین پارامترها هستند؛ دورهٔ آموزش حذف شده است."
             if current_lang() == "fa"
             else "These cards are out-of-sample test folds with the best parameters; the training period is excluded."
         )
@@ -1438,7 +1439,7 @@ def _render_run_detail(payload: dict[str, Any]) -> None:
 
     if payload.get("mode") == "optimize":
         st.caption(
-            "?????? equity ? ???? ??????? ???? ????? ????? ? ??????? ????? ???? ???????? ???? ??? ??????? ????? ?? ???? ???????."
+            "نمودار دارایی و دفتر معاملات شامل دورهٔ آموزش و فولدهای تست است؛ کارت‌های بالا فقط تست هستند."
             if current_lang() == "fa"
             else "The equity chart and trade ledger include training and test folds; the cards above are test-only."
         )
@@ -2790,7 +2791,7 @@ def _dataset_health(path: str) -> dict[str, Any]:
         frame = pd.read_parquet(path)
     except Exception as exc:  # noqa: BLE001 - surface the actual file problem
         return {
-            "status": "?",
+            "status": "❌",
             "issues": f"{type(exc).__name__}: {exc}",
             "from": "",
             "to": "",
@@ -2800,34 +2801,16 @@ def _dataset_health(path: str) -> dict[str, Any]:
     missing = required.difference(frame.columns)
     if missing:
         return {
-            "status": "?",
+            "status": "❌",
             "issues": "missing: " + ", ".join(sorted(missing)),
             "from": "",
             "to": "",
             "rows": len(frame),
         }
-    issues: list[str] = []
+    issues = bar_quality_issues(frame, time_column="timestamp")
     timestamps = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
-    if timestamps.isna().any():
-        issues.append(f"{int(timestamps.isna().sum())} invalid timestamps")
-    if not timestamps.is_monotonic_increasing:
-        issues.append("timestamps not sorted")
-    duplicates = int(timestamps.duplicated().sum())
-    if duplicates:
-        issues.append(f"{duplicates} duplicate timestamps")
-    ohlc = frame[["open", "high", "low", "close"]].apply(pd.to_numeric, errors="coerce")
-    if ohlc.isna().any().any():
-        issues.append("NaN prices")
-    if (ohlc <= 0).any().any():
-        issues.append("non-positive prices")
-    if (ohlc["high"] < ohlc["low"]).any():
-        issues.append("high below low")
-    if (ohlc["high"] < ohlc[["open", "close"]].max(axis=1)).any():
-        issues.append("high below open/close")
-    if (ohlc["low"] > ohlc[["open", "close"]].min(axis=1)).any():
-        issues.append("low above open/close")
     return {
-        "status": "?" if not issues else "?",
+        "status": "✅" if not issues else "❌",
         "issues": "; ".join(issues),
         "from": str(timestamps.min()) if not timestamps.empty else "",
         "to": str(timestamps.max()) if not timestamps.empty else "",

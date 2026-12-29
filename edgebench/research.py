@@ -35,6 +35,7 @@ from edgebench.engine import (
     validate_pybroker_runtime,
 )
 from edgebench.labels import format_param
+from edgebench.leakage import require_causal_strategy
 from edgebench.sizing import SizingConfig
 from edgebench.strategies import StrategySpec, build_strategy, load_strategy_catalog
 from edgebench.trades import (
@@ -415,6 +416,7 @@ def run_backtest_job(
         end=end,
         notional=notional,
     )
+    causality = require_causal_strategy(spec, panel.frame, params=params)
     result = run_backtest(
         panel.pybroker_frame(),
         spec,
@@ -475,7 +477,8 @@ def run_backtest_job(
                     "Run Optimize to score it on the 25% train + 3 test folds."
                 ),
                 "reasons": [],
-            }
+            },
+            "causality": causality,
         },
         pybroker_metrics=pybroker_metrics,
         bootstrap=_bootstrap_payload(result),
@@ -634,6 +637,7 @@ def run_optimize_job(
         test_folds if test_folds is not None else context.settings["validation"]["test_folds"]
     )
     optimization_windows = int(opt_windows or context.settings["optimize"].get("windows", 1))
+    causality = require_causal_strategy(spec, panel.frame, params=params)
     outcome: OptimizationOutcome = run_optimize(
         panel.pybroker_frame(),
         spec,
@@ -648,6 +652,8 @@ def run_optimize_job(
         windows=opt_windows,
         on_trial=on_trial,
     )
+    best_causality = require_causal_strategy(spec, panel.frame, params=outcome.best_params)
+    causality = best_causality
     split = split_test_folds(
         panel.frame,
         training_fraction=training_fraction,
@@ -691,6 +697,7 @@ def run_optimize_job(
         symbols=symbol_list,
         equity=_portfolio_equity(test_result),
         optimization_windows=optimization_windows,
+        causality=causality,
     )
     trial_count = int(trials or context.settings["optimize"]["trials"])
     validation["verdict"]["search"] = {
@@ -771,6 +778,7 @@ def run_walkforward_job(
         end=end,
         notional=notional,
     )
+    causality = require_causal_strategy(spec, panel.frame, params=params)
     window_count = int(windows or context.settings["walkforward"]["windows"])
     window_train = float(
         train_fraction
@@ -890,7 +898,8 @@ def run_walkforward_job(
                     "three-fold decision."
                 ),
                 "reasons": [],
-            }
+            },
+            "causality": causality,
         },
         optimization={
             "windows": window_count,

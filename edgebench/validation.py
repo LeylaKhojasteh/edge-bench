@@ -12,6 +12,7 @@ from pybroker import Strategy
 from edgebench.config import TIMEFRAME_MINUTES
 from edgebench.costs import CostModel
 from edgebench.labels import bars_per_year
+from edgebench.leakage import audit_trade_timing
 from edgebench.trades import net_after_stress, summary_metrics
 
 STATUS_PAPER = "PAPER-TEST"
@@ -318,6 +319,8 @@ def decide(
     max_tolerable_loss_pct: float | None = None,
     drawdown_available: bool = True,
     optimization_windows: int = 1,
+    causality_passed: bool = True,
+    causality_issues: Sequence[str] = (),
 ) -> dict[str, Any]:
     rules = settings["validation"]
     min_trades = int(rules["min_trades_per_test_fold"])
@@ -371,6 +374,7 @@ def decide(
         "concentration acceptable": concentration_ok,
         "mark-to-market drawdown curve available": drawdown_available,
         "single optimization window": int(optimization_windows) == 1,
+        "causality checks passed": bool(causality_passed),
     }
     economic = {
         "pooled base expectancy > 0": base_ok,
@@ -441,6 +445,12 @@ def decide(
             "Candidate decisions require opt_windows=1; multi-window optimization "
             "returns the last window's parameters and its training data can overlap "
             "the OOS test range."
+        )
+    if not causality_passed:
+        detail = "; ".join(str(issue) for issue in causality_issues if issue)
+        reasons.append(
+            "Causality audit failed: future information may be leaking into "
+            f"signals or fills{': ' + detail if detail else '.'}"
         )
     if not drawdown_available:
         reasons.append(
@@ -526,6 +536,7 @@ def validate_trades(
     symbols: Sequence[str] | None = None,
     equity: pd.DataFrame | None = None,
     optimization_windows: int = 1,
+    causality: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     stress = settings["validation"]["cost_stress"]
     initial_cash = float(settings["sizing"]["initial_cash"])
@@ -557,6 +568,25 @@ def validate_trades(
     if drawdown_available:
         pooled["max_drawdown"] = float(performance["max_drawdown"])
         pooled["max_drawdown_pct"] = float(performance["max_drawdown_pct"])
+    causality_report = dict(
+        causality
+        or {
+            "status": "passed",
+            "checks": [],
+            "issues": [],
+            "checked_indicators": 0,
+        }
+    )
+    trade_timing = audit_trade_timing(trades)
+    causality_report["trade_timing"] = trade_timing
+    causality_issues = [
+        *[str(issue) for issue in causality_report.get("issues", [])],
+        *[str(issue) for issue in trade_timing.get("issues", [])],
+    ]
+    causality_passed = (
+        str(causality_report.get("status", "passed")) == "passed"
+        and trade_timing["status"] == "passed"
+    )
     verdict = decide(
         fold_rows=fold_rows,
         pooled=pooled,
@@ -568,6 +598,8 @@ def validate_trades(
         max_tolerable_loss_pct=max_tolerable_loss_pct,
         drawdown_available=drawdown_available,
         optimization_windows=optimization_windows,
+        causality_passed=causality_passed,
+        causality_issues=causality_issues,
         annual_profit_pct=float(performance["annual_profit_pct"]),
         annual_trades=float(performance["annual_trades"]),
         annual_years=float(performance["years"]),
@@ -599,6 +631,7 @@ def validate_trades(
             ],
             "note": "Fold membership is assigned by entry fill time.",
         },
+        "causality": causality_report,
         "folds": fold_rows,
         "pooled_test": pooled,
         "stressed_pooled_test": stressed_pooled,
