@@ -94,8 +94,7 @@ def load_funding_for_symbols(
     """Load funding schedules for perpetual symbols; spot and other symbols stay empty."""
     loaded: dict[str, FundingRates] = {}
     for symbol in dict.fromkeys(str(item) for item in symbols):
-        path = funding_path(symbol, root)
-        if is_perpetual(symbol) or path.exists():
+        if is_perpetual(symbol):
             loaded[symbol] = load_funding_rates(symbol, root)
     return loaded
 

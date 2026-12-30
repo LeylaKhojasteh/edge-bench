@@ -19,7 +19,7 @@ from edgebench.config import PROJECT_ROOT, reports_dir, runs_dir
 from edgebench.data import (
     available_symbols,
     available_timeframes,
-    bar_quality_issues,
+    dataset_health,
     list_datasets,
     load_panel,
 )
@@ -1854,10 +1854,8 @@ def _render_new_run() -> None:
             start_value = default_start
         if not isinstance(end_value, dt.date):
             end_value = maximum
-        if start_value < minimum or start_value > maximum:
-            start_value = default_start
-        if end_value < minimum or end_value > maximum:
-            end_value = maximum
+        start_value = min(max(start_value, minimum), maximum)
+        end_value = min(max(end_value, minimum), maximum)
         if start_value >= end_value:
             start_value = max(minimum, end_value - dt.timedelta(days=1))
             if start_value >= end_value:
@@ -2788,35 +2786,15 @@ def _render_strategies() -> None:
         _render_strategy_runs("REJECT", translate_text("Rejected"))
 
 
-def _dataset_health(path: str) -> dict[str, Any]:
-    try:
-        frame = pd.read_parquet(path)
-    except Exception as exc:  # noqa: BLE001 - surface the actual file problem
-        return {
-            "status": "❌",
-            "issues": f"{type(exc).__name__}: {exc}",
-            "from": "",
-            "to": "",
-            "rows": 0,
-        }
-    required = {"timestamp", "open", "high", "low", "close"}
-    missing = required.difference(frame.columns)
-    if missing:
-        return {
-            "status": "❌",
-            "issues": "missing: " + ", ".join(sorted(missing)),
-            "from": "",
-            "to": "",
-            "rows": len(frame),
-        }
-    issues = bar_quality_issues(frame, time_column="timestamp")
-    timestamps = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+@st.cache_data(show_spinner=False)
+def _dataset_health(path: str, _mtime_ns: int, _size: int) -> dict[str, Any]:
+    health = dataset_health(path)
     return {
-        "status": "✅" if not issues else "❌",
-        "issues": "; ".join(issues),
-        "from": str(timestamps.min()) if not timestamps.empty else "",
-        "to": str(timestamps.max()) if not timestamps.empty else "",
-        "rows": len(frame),
+        "status": "✅" if health["healthy"] else "❌",
+        "issues": health["issues"],
+        "from": health["start"],
+        "to": health["end"],
+        "rows": health["rows"],
     }
 
 
@@ -2831,7 +2809,18 @@ def _render_data() -> None:
         return
     rows = []
     for dataset in datasets:
-        health = _dataset_health(str(dataset["path"]))
+        path = Path(dataset["path"])
+        try:
+            stat = path.stat()
+            health = _dataset_health(str(path), stat.st_mtime_ns, stat.st_size)
+        except OSError as exc:
+            health = {
+                "status": "❌",
+                "issues": f"{type(exc).__name__}: {exc}",
+                "from": "",
+                "to": "",
+                "rows": 0,
+            }
         rows.append(
             {
                 "Status": health["status"],

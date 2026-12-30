@@ -14,6 +14,15 @@ def test_btc_cost_model_units():
     assert model.commission_fraction == pytest.approx(0.0003)
 
 
+def test_perp_commission_matches_taker_rate():
+    costs = load_costs()
+    perp = {key: value for key, value in costs.items() if key.endswith("_PERP")}
+    assert len(perp) == 8
+    assert all(value["commission_bps"] == pytest.approx(5.0) for value in perp.values())
+    assert CostModel.from_mapping(costs, "BTCUSDT_PERP").commission_bps == pytest.approx(5.0)
+    assert CostModel.from_mapping(costs, "BTCUSDT").commission_bps == pytest.approx(3.0)
+
+
 def test_stress_multiplies_only_selected_inputs():
     model = CostModel.from_mapping(load_costs(), "XAUUSD")
     stressed = model.stressed(spread_multiplier=2.0, slippage_multiplier=2.0)

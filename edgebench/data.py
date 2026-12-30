@@ -8,7 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from pybroker.data import DataSource
 
 from edgebench.config import (
@@ -93,6 +97,104 @@ def bar_quality_issues(
         if (volume < 0).any():
             issues.append("negative volume")
     return issues
+
+
+_HEALTH_COLUMNS = ("timestamp", "open", "high", "low", "close", "volume")
+_HEALTH_REQUIRED = {"timestamp", "open", "high", "low", "close"}
+
+
+def _health_double(column: pa.ChunkedArray) -> pa.ChunkedArray:
+    if pa.types.is_float64(column.type):
+        return column
+    try:
+        return column.cast(pa.float64(), safe=False)
+    except (pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError):
+        return pa.chunked_array([pa.nulls(len(column), pa.float64())])
+
+
+def _any_true(value: Any) -> bool:
+    return bool(pc.any(value).as_py())
+
+
+def dataset_health(path: str | Path) -> dict[str, Any]:
+    """Check one Parquet bar file with pyarrow compute, reading only needed columns."""
+    file_path = Path(path)
+    try:
+        parquet = pq.ParquetFile(file_path)
+        schema_names = set(parquet.schema_arrow.names)
+        columns = [name for name in _HEALTH_COLUMNS if name in schema_names]
+        table = parquet.read(columns=columns)
+    except Exception as exc:  # noqa: BLE001 - surface the actual file problem
+        return {
+            "healthy": False,
+            "issues": f"{type(exc).__name__}: {exc}",
+            "start": "",
+            "end": "",
+            "rows": 0,
+        }
+    missing = sorted(_HEALTH_REQUIRED.difference(schema_names))
+    if missing:
+        return {
+            "healthy": False,
+            "issues": "missing: " + ", ".join(missing),
+            "start": "",
+            "end": "",
+            "rows": 0,
+        }
+    issues: list[str] = []
+    start_text = ""
+    end_text = ""
+    timestamps = table.column("timestamp")
+    try:
+        if not pa.types.is_timestamp(timestamps.type):
+            timestamps = pc.cast(timestamps, pa.timestamp("ns", tz="UTC"))
+        else:
+            timestamps = pc.cast(timestamps, pa.timestamp("ns", tz="UTC"))
+        ns_values = pc.cast(timestamps, pa.int64(), safe=False)
+    except (pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError):
+        issues.append("invalid timestamps")
+    else:
+        invalid = int(ns_values.null_count)
+        if invalid:
+            issues.append(f"{invalid} invalid timestamps")
+        valid_ns = ns_values.drop_null().to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+        if valid_ns.size:
+            start_text = str(pd.Timestamp(int(valid_ns.min()), tz="UTC"))
+            end_text = str(pd.Timestamp(int(valid_ns.max()), tz="UTC"))
+            if valid_ns.size > 1:
+                deltas = np.diff(valid_ns)
+                if np.any(deltas < 0):
+                    issues.append("timestamps not sorted")
+                duplicates = int(np.count_nonzero(deltas == 0))
+                if duplicates:
+                    issues.append(f"{duplicates} duplicate timestamps")
+            now_ns = int(pd.Timestamp.now(tz="UTC").value)
+            future = int(np.count_nonzero(valid_ns > now_ns + 86_400 * 10**9))
+            if future:
+                issues.append(f"{future} future timestamps")
+
+    prices = {name: _health_double(table.column(name)) for name in ("open", "high", "low", "close")}
+    if any(column.null_count or _any_true(pc.is_nan(column)) for column in prices.values()):
+        issues.append("NaN prices")
+    if any(_any_true(pc.less_equal(column, 0)) for column in prices.values()):
+        issues.append("non-positive prices")
+    high = prices["high"]
+    low = prices["low"]
+    if _any_true(pc.less(high, low)):
+        issues.append("high below low")
+    if _any_true(pc.less(high, pc.max_element_wise(prices["open"], prices["close"]))):
+        issues.append("high below open/close")
+    if _any_true(pc.greater(low, pc.min_element_wise(prices["open"], prices["close"]))):
+        issues.append("low above open/close")
+    if "volume" in columns and _any_true(pc.less(_health_double(table.column("volume")), 0)):
+        issues.append("negative volume")
+    return {
+        "healthy": not issues,
+        "issues": "; ".join(issues),
+        "start": start_text,
+        "end": end_text,
+        "rows": table.num_rows,
+    }
 
 
 class ParquetDataSource(DataSource):
@@ -302,11 +404,13 @@ def available_timeframes(symbol: str, root: Path = PROJECT_ROOT) -> list[str]:
     wanted = {
         timeframe_slug(tf): tf for tf in ("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M")
     }
-    found = []
-    for path in directory.glob(f"{symbol}_*.parquet"):
-        slug = path.stem.rsplit("_", 1)[1]
+    found: set[str] = set()
+    for path in directory.glob("*.parquet"):
+        file_symbol, separator, slug = path.stem.rpartition("_")
+        if not separator or file_symbol != symbol:
+            continue
         if slug in wanted:
-            found.append(wanted[slug])
+            found.add(wanted[slug])
     return sorted(
         found, key=lambda tf: ("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1M").index(tf)
     )

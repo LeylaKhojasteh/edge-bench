@@ -6,7 +6,7 @@
     "carry_bps_per_day is signed: positive is a cost, negative is a credit.",
     "A null material input makes the evidence incomplete.",
     "Values are optimistic-but-realistic retail assumptions; replace them with the actual broker/exchange schedule before judging a setup.",
-    "Symbols ending in _PERP mirror the spot crypto cost assumptions; exchange funding is stored and validated separately and is not included in carry yet."
+    "Symbols ending in _PERP mirror the spot crypto spread/slippage assumptions; commission_bps uses the exchange taker fee for market orders, and exchange funding is applied separately from the validated funding schedule, not through carry."
   ],
   "BTCUSDT": {
     "currency": "USDT",
@@ -155,7 +155,7 @@
     "currency": "USDT",
     "spread_bps": 0.2,
     "slippage_bps": 0.2,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -168,7 +168,7 @@
     "currency": "USDT",
     "spread_bps": 0.5,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -181,7 +181,7 @@
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -194,7 +194,7 @@
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -207,7 +207,7 @@
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -220,7 +220,7 @@
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -233,7 +233,7 @@
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,
@@ -246,7 +246,7 @@
     "currency": "USDT",
     "spread_bps": 1.0,
     "slippage_bps": 0.5,
-    "commission_bps": 3.0,
+    "commission_bps": 5.0,
     "carry_bps_per_day": 0.0,
     "material": {
       "spread": true,

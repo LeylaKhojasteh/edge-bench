@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
@@ -256,3 +257,19 @@ def test_multi_symbol_open_run_switches_to_single_view(monkeypatch):
     app.button(key="open_batch_run_r-test").click().run(timeout=30)
     assert not app.exception
     assert app.session_state["runs_view"] == "single"
+
+
+def test_new_run_start_date_clamps_to_symbol_minimum():
+    app = AppTest.from_file(APP).run(timeout=30)
+    app.session_state["nav_page"] = "🧪 New run"
+    app.session_state["new_symbol"] = "BTCUSDT_PERP"
+    app.session_state["new_timeframe"] = "1h"
+    app.session_state["new_start"] = date(2020, 1, 1)
+    app.session_state["new_end"] = date(2026, 6, 30)
+    app.run(timeout=30)
+    assert not app.exception
+    assert app.session_state["new_start"] == date(2020, 1, 1)
+
+    app.selectbox(key="new_symbol").set_value("ADAUSDT_PERP").run(timeout=30)
+    assert not app.exception
+    assert app.session_state["new_start"] == date(2020, 1, 31)

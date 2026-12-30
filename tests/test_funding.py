@@ -104,6 +104,22 @@ def test_missing_perpetual_funding_is_an_error_but_spot_is_fine(tmp_path: Path):
         load_funding_for_symbols(["BTCUSDT_PERP"], root=tmp_path)
 
 
+def test_spot_funding_file_is_ignored_even_when_present(tmp_path: Path):
+    funding_dir = tmp_path / "data" / "funding"
+    funding_dir.mkdir(parents=True)
+    frame = pd.DataFrame(
+        {
+            "funding_time": pd.to_datetime(["2024-01-01 00:00"], utc=True),
+            "funding_interval_hours": [8],
+            "funding_rate": [0.0001],
+        }
+    )
+    frame.to_parquet(funding_dir / "BTCUSDT_funding.parquet", index=False)
+    frame.to_parquet(funding_dir / "BTCUSDT_PERP_funding.parquet", index=False)
+    loaded = load_funding_for_symbols(["BTCUSDT", "BTCUSDT_PERP"], root=tmp_path)
+    assert set(loaded) == {"BTCUSDT_PERP"}
+
+
 def test_long_and_short_funding_signs_and_boundaries():
     bars = _hourly_bars()
     frame = pd.DataFrame(
