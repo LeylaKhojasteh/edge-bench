@@ -9,9 +9,9 @@ from edgebench.costs import CostModel
 def test_btc_cost_model_units():
     model = CostModel.from_mapping(load_costs(), "BTCUSDT")
     assert model.complete
-    assert model.fee_percent == pytest.approx(0.03)
+    assert model.fee_percent == pytest.approx(0.1)
     assert model.price_impact_bps_per_side == pytest.approx(0.3)
-    assert model.commission_fraction == pytest.approx(0.0003)
+    assert model.commission_fraction == pytest.approx(0.001)
 
 
 def test_perp_commission_matches_taker_rate():
@@ -20,7 +20,19 @@ def test_perp_commission_matches_taker_rate():
     assert len(perp) == 8
     assert all(value["commission_bps"] == pytest.approx(5.0) for value in perp.values())
     assert CostModel.from_mapping(costs, "BTCUSDT_PERP").commission_bps == pytest.approx(5.0)
-    assert CostModel.from_mapping(costs, "BTCUSDT").commission_bps == pytest.approx(3.0)
+
+
+def test_spot_crypto_commission_matches_vip0_fee():
+    costs = load_costs()
+    spot_crypto = {
+        key: value
+        for key, value in costs.items()
+        if key.endswith("USDT") and not key.endswith("_PERP")
+    }
+    assert len(spot_crypto) == 8
+    assert all(value["commission_bps"] == pytest.approx(10.0) for value in spot_crypto.values())
+    assert CostModel.from_mapping(costs, "BTCUSDT").commission_bps == pytest.approx(10.0)
+    assert CostModel.from_mapping(costs, "XAUUSD").commission_bps == pytest.approx(0.1)
 
 
 def test_stress_multiplies_only_selected_inputs():
